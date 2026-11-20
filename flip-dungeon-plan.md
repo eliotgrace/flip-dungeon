@@ -1,0 +1,354 @@
+# Flip Dungeon — Design & Development Plan
+
+> **For the coding agent (opencode):** This document is the single source of truth for the project. Build it **milestone by milestone, in order**. At the end of each milestone, make sure `npm run test` and `npm run build` pass and every acceptance criterion is met before moving on. Do not add dependencies beyond those listed in §6 without a clear reason. Keep all game logic pure and separate from the UI (see §7).
+
+---
+
+## 1. Pitch
+
+**Minesweeper meets a dungeon crawl.** Each floor is a grid of face-down tiles. Tap a tile to flip it: you might find gold, a potion, armor, a monster, or the stairs down. Revealed tiles show a number — the **total power of monsters in the 8 surrounding tiles** — so you can deduce where danger hides. Fight what you must, grab what you can, find the stairs, and go deeper. Reach floor 10 and slay the Dragon to win.
+
+- **Platform:** Web browser — mobile (portrait, touch) and desktop (mouse/keyboard). One codebase.
+- **Session length:** 1–3 minutes per floor, ~20–30 minutes per full run.
+- **Tone:** Light, cozy, slightly cheeky. Simple clean visuals.
+
+---
+
+## 2. Core Rules
+
+### 2.1 The board
+- Each floor is a rectangular grid of tiles (size per floor in §4.2).
+- Every tile has exactly one **content**: `empty`, `monster`, `item`, or `stairs`.
+- Each tile starts **hidden**. Hidden tiles can be **flagged** by the player (a note only, like Minesweeper).
+- Every tile has a precomputed **adjacent power**: the sum of the `power` of all monsters in its 8 neighbours (static, computed at generation; it does not change when monsters die).
+- The HUD shows a **monster legend** for the current floor: one compact entry per monster type present, with its power and how many are still undefeated — e.g. `🐀×4 ·1 🦇×2 ·2`. Types with none left stay listed (faded, `×0`) so the numbers remain readable.
+- First-time players see a **dismissible hint** explaining the adjacency numbers ("Numbers show the total power of nearby monsters. Rats = 1, Bats = 2…"). It is shown once; dismissing it is remembered in settings.
+
+### 2.2 Revealing tiles
+- Tapping a **hidden, unflagged** tile reveals it.
+- Tapping a **flagged** tile does nothing (protects against mis-taps). The player must unflag first.
+- **First reveal of each floor is always safe:** the board is generated *after* the first tap, guaranteeing that the tapped tile is `empty` and none of its 8 neighbours contain a monster (so it has adjacent power 0 and cascades).
+- **Cascade (flood fill):** if a revealed tile is `empty` with adjacent power `0`, automatically reveal all its unflagged hidden neighbours, recursively continuing through further `empty`/`0` tiles. Cascades can reveal items and stairs (they are revealed, not collected). Cascades never reveal monsters (guaranteed by the 0 rule).
+- Revealed non-monster tiles display their adjacent-power number (hide it when 0). On item/stairs tiles, show the number small in a corner.
+
+### 2.3 Monsters & combat
+- When a player **directly reveals a monster**, combat happens immediately:
+  - Player takes damage `max(0, monster.power - player.armor)`.
+  - The monster is defeated. Player gains XP equal to `monster.power`.
+  - The tile becomes a **defeated** tile (shows bones / a faded monster) and still displays its own adjacent-power number.
+- If HP reaches 0 → **Game Over**.
+- Monsters revealed *without* combat (by a Scroll of Sight, §2.5) stay **alive and revealed**. Tapping a revealed live monster starts combat with the same rule. This lets players come back once they're stronger.
+
+### 2.4 Items
+Revealed items are **not** collected automatically — the player taps a revealed item to pick it up. (This allows strategy, e.g. leaving a potion until it's needed.)
+
+| Item | Effect |
+|---|---|
+| Gold | +1 to +3 gold (rolled at generation) |
+| Potion | Heal 4 HP (not above max) |
+| Armor | +1 armor (max armor 3; if at max, converts to +3 gold) |
+| Scroll of Sight | Added to inventory. When used: player taps a tile, revealing the 3×3 area centred on it **safely** (no combat; monsters stay alive and visible) |
+| Heart | +2 max HP and +2 HP (rare) |
+
+### 2.5 Using a scroll
+- An inventory button shows scroll count. Tapping it enters **scroll targeting mode** (clear visual state, cancel button). The next tile tap applies the scroll. Cascades still apply to any revealed `0` empty tiles.
+
+### 2.6 Stairs & floor progression
+- Revealing the stairs shows them. Tapping revealed stairs → confirm dialog ("Descend to floor N+1?") → floor summary → **shop** (§2.8) → next floor.
+- **Clear bonus:** if every non-monster tile is revealed when descending, award +5 gold and show "Floor cleared!".
+
+### 2.7 XP and levelling
+- XP needed for next level = `5 × currentLevel` (L1→2: 5 XP, L2→3: 10 XP, ...). XP carries over.
+- On level up: +2 max HP and **full heal**. Show a short celebratory animation.
+
+### 2.8 Shop (between floors)
+A simple screen with 3–4 offers and a "Continue" button.
+
+| Offer | Price |
+|---|---|
+| Potion (heal 5 now) | 3 gold |
+| Scroll of Sight | 5 gold |
+| +1 Armor (max 3) | 8 gold |
+| +3 Max HP | 10 gold |
+
+### 2.9 Win / lose
+- **Win:** floor 10 contains the **Dragon** (power 9) and the stairs are replaced by a treasure chest that only appears after the Dragon is defeated. Opening it wins the run.
+- **Lose:** HP reaches 0. Show the run summary: floor reached, level, gold, monsters slain, cause of death.
+
+### 2.10 Flagging
+- **Mobile:** long-press (~400 ms) toggles a flag, with a light haptic if available (`navigator.vibrate`, which isn't supported on iOS — fail silently). There is also a **Flag mode toggle button** in the HUD; while on, a tap toggles the flag instead of revealing.
+- **Desktop:** right-click toggles the flag (suppress the context menu on the board). Left-click reveals.
+
+---
+
+## 3. Player Starting Stats
+
+| Stat | Start |
+|---|---|
+| HP / Max HP | 10 / 10 |
+| Armor | 0 |
+| Level | 1 |
+| XP | 0 |
+| Gold | 0 |
+| Scrolls | 1 |
+
+---
+
+## 4. Content & Balance (all values go in `src/config.ts`)
+
+### 4.1 Monsters
+
+| Power | Name | Placeholder art |
+|---|---|---|
+| 1 | Rat | 🐀 |
+| 2 | Bat | 🦇 |
+| 3 | Skeleton | 💀 |
+| 4 | Goblin | 👺 |
+| 5 | Ghost | 👻 |
+| 6 | Ogre | 👹 |
+| 9 | Dragon (floor 10 only) | 🐉 |
+
+### 4.2 Floor table (starting values — tune through playtesting)
+
+| Floor | Grid (cols×rows) | Monsters (power×count) | Gold | Potions | Armor | Scrolls | Hearts |
+|---|---|---|---|---|---|---|---|
+| 1 | 6×8 | 1×5, 2×2 | 4 | 2 | 0 | 1 | 0 |
+| 2 | 6×8 | 1×4, 2×3, 3×1 | 4 | 2 | 1 | 0 | 0 |
+| 3 | 6×8 | 1×3, 2×3, 3×2 | 5 | 2 | 0 | 1 | 1 |
+| 4 | 7×9 | 2×4, 3×3, 4×1 | 5 | 2 | 1 | 1 | 0 |
+| 5 | 7×9 | 2×3, 3×3, 4×2 | 6 | 3 | 0 | 1 | 1 |
+| 6 | 7×9 | 2×2, 3×3, 4×2, 5×1 | 6 | 3 | 1 | 1 | 0 |
+| 7 | 7×9 | 3×3, 4×3, 5×2 | 6 | 3 | 0 | 1 | 1 |
+| 8 | 7×10 | 3×3, 4×3, 5×2, 6×1 | 7 | 3 | 1 | 1 | 0 |
+| 9 | 7×10 | 3×2, 4×3, 5×3, 6×2 | 7 | 3 | 0 | 1 | 1 |
+| 10 | 7×10 | 3×2, 4×2, 5×2, 6×2, Dragon×1 | 8 | 4 | 0 | 1 | 0 |
+
+Every floor 1–9 has exactly one stairs tile. Floor 10 has no stairs; the chest appears where the Dragon was after it is defeated.
+
+### 4.3 Generation rules
+1. Wait for the player's first tap on the floor (tile `start`).
+2. Mark `start` and its neighbours as **safe zone** (no monsters; `start` itself must be `empty`).
+3. Place monsters randomly outside the safe zone.
+4. Place the stairs randomly outside the safe zone, and **not** adjacent to `start`.
+5. Place items randomly on remaining free tiles (allowed in the safe zone except `start`).
+6. Fill the rest with `empty`. Compute adjacent power for every tile.
+7. Reveal `start` (triggers the cascade).
+
+Use a **seeded PRNG** (e.g. mulberry32) so runs are reproducible from a seed. Store the seed in the state. A run seed derives per-floor seeds (`runSeed + floor`).
+
+---
+
+## 5. Screens & UX
+
+1. **Title screen:** game name, "New Run", "Continue" (only if a saved run exists), best result ("Best: Floor 7, Level 5"), short "How to play".
+2. **Game screen** (portrait-first layout):
+   - **Top HUD:** ❤️ HP/Max (with a bar), 🛡️ armor, ⭐ level + XP bar, 💰 gold, floor number.
+   - **Monster legend:** a compact row under the HUD listing every monster type on the floor — emoji, remaining count and power (`🐀×4 ·1 🦇×2 ·2`). Hidden until the floor is generated; a fully defeated type stays listed, faded with a struck-through `×0`. Accessible labels read "Rat, power 1, 2 of 3 undefeated".
+   - **First-play hint:** a dismissible banner ("Numbers show the total power of nearby monsters. Rats = 1, Bats = 2…") with an × button. It replaces the message line while visible so the board keeps its size on a 360×640 screen, and is dismissed by × or by the first reveal; dismissal is remembered in settings.
+   - **Board:** centred, as large as the viewport allows, square tiles.
+   - **Bottom bar:** 🚩 Flag mode toggle, 📜 Scroll (count), ⚙️ menu (restart / quit to title / sound toggle).
+   - **Message line:** short feedback ("A Bat bit you for 2!", "+3 gold", "Level up!").
+3. **Floor summary → Shop screen.**
+4. **Game Over screen** and **Victory screen** with run stats and "Play again".
+
+### Visual feedback (keep it simple, CSS-driven)
+- Flip animation when revealing (CSS 3D rotate or scale, ≤150 ms; cascades staggered slightly).
+- Screen/tile shake and red flash when damaged; green flash on heal; gold sparkle on level up.
+- Number colours like classic Minesweeper (1 blue, 2 green, 3 red, 4 navy, 5 maroon, 6+ teal/black). Ensure good contrast.
+- Respect `prefers-reduced-motion` (disable shakes/flips).
+
+### Art
+- MVP uses **emoji plus CSS-styled tiles**. All visuals for content types come from one mapping in `src/ui/sprites.ts` so they can be swapped for pixel art later.
+
+### Sound (optional, Milestone 5)
+- Tiny Web Audio "blip" sounds generated in code (no audio files): flip, hit, pickup, level up, death. Start the audio context only after the first user interaction (required by iOS). Mute toggle saved in settings.
+
+---
+
+## 6. Tech Stack
+
+- **Language:** TypeScript (strict mode).
+- **Build/dev:** Vite (vanilla TS template).
+- **Rendering:** **DOM + CSS Grid** (each tile is a `<button>`). A tap grid with text and numbers is simpler, more accessible and more responsive in the DOM than on a canvas. No canvas needed.
+- **Tests:** Vitest for all game logic.
+- **Lint/format:** ESLint + Prettier (optional but recommended).
+- **PWA:** `vite-plugin-pwa` (Milestone 6) for install-to-home-screen and offline play.
+- **No UI framework** (no React/Vue). Plain TS modules keep it small.
+- **Hosting:** static build (`dist/`), deployable to GitHub Pages, Netlify or Cloudflare Pages. Set the Vite `base` correctly for GitHub Pages.
+
+---
+
+## 7. Architecture
+
+### 7.1 Principles
+- **Game logic is pure:** functions take a state plus an action and return a new state plus a list of **events** (e.g. `{type:'damaged', amount:2}`). No DOM, no `Math.random` (use the seeded RNG), no timers.
+- **The UI layer** renders from state and plays animations/sounds from events.
+- **Input is device-agnostic:** touch, mouse and keyboard all map to the same actions (`reveal(i)`, `toggleFlag(i)`, `useScroll(i)`, `collect(i)`, `descend()`, `buy(offerId)`).
+
+### 7.2 Folder structure
+```
+flip-dungeon/
+├─ index.html
+├─ package.json
+├─ vite.config.ts
+├─ tsconfig.json
+├─ public/            # icons, manifest assets
+├─ src/
+│  ├─ main.ts         # bootstraps app, screen routing
+│  ├─ config.ts       # ALL balance numbers & floor table
+│  ├─ game/
+│  │  ├─ types.ts     # data types (see 7.3)
+│  │  ├─ rng.ts       # seeded PRNG
+│  │  ├─ generate.ts  # floor generation
+│  │  ├─ board.ts     # neighbours, adjacency, cascade
+│  │  ├─ actions.ts   # reveal, flag, collect, scroll, descend, buy
+│  │  └─ progression.ts # xp/levels, shop offers, win/lose
+│  ├─ ui/
+│  │  ├─ render.ts    # board + HUD rendering
+│  │  ├─ input.ts     # tap / long-press / right-click / keyboard
+│  │  ├─ screens.ts   # title, shop, game over, victory
+│  │  ├─ effects.ts   # animations from events
+│  │  ├─ audio.ts     # optional web-audio blips
+│  │  └─ sprites.ts   # content → emoji/visual mapping
+│  ├─ storage.ts      # save/load run, settings, best results
+│  └─ styles.css
+└─ tests/
+   ├─ rng.test.ts
+   ├─ generate.test.ts
+   ├─ board.test.ts
+   └─ actions.test.ts
+```
+
+### 7.3 Core types (guide; adjust as needed)
+```ts
+type MonsterId = 'rat' | 'bat' | 'skeleton' | 'goblin' | 'ghost' | 'ogre' | 'dragon';
+type ItemId = 'gold' | 'potion' | 'armor' | 'scroll' | 'heart' | 'chest';
+
+type TileContent =
+  | { kind: 'empty' }
+  | { kind: 'monster'; monster: MonsterId; power: number; alive: boolean }
+  | { kind: 'item'; item: ItemId; amount?: number; collected: boolean }
+  | { kind: 'stairs' };
+
+interface Tile {
+  content: TileContent;
+  revealed: boolean;
+  flagged: boolean;
+  adjacentPower: number;
+}
+
+interface Player {
+  hp: number; maxHp: number; armor: number;
+  level: number; xp: number; gold: number; scrolls: number;
+}
+
+type Status = 'awaitingFirstTap' | 'playing' | 'shop' | 'dead' | 'won';
+
+interface GameState {
+  version: number;          // save format version
+  runSeed: number;
+  floor: number;
+  width: number; height: number;
+  tiles: Tile[];            // index = y * width + x
+  player: Player;
+  status: Status;
+  stats: { monstersSlain: number; goldEarned: number; tilesRevealed: number };
+  causeOfDeath?: MonsterId;
+}
+
+type GameEvent =
+  | { type: 'revealed'; indices: number[] }
+  | { type: 'fought'; index: number; monster: MonsterId; damage: number; xp: number }
+  | { type: 'collected'; index: number; item: ItemId; amount?: number }
+  | { type: 'levelUp'; level: number }
+  | { type: 'died' } | { type: 'floorCleared' } | { type: 'won' };
+```
+
+### 7.4 Persistence (`localStorage`)
+- `flipdungeon.run`: the current `GameState`, saved after **every** action so closing the tab never loses progress. Cleared on death/victory.
+- `flipdungeon.best`: best floor/level/gold, and total runs/wins.
+- `flipdungeon.settings`: sound on/off, reduced motion override.
+- Wrap all storage access in try/catch (private browsing can throw). Include `version`, and discard incompatible saves gracefully.
+- Note: saves are per device/browser. Cross-device sync is out of scope.
+
+---
+
+## 8. Mobile & Desktop Requirements (must-haves)
+
+- `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">`
+- Tiles at least **44×44 px** on mobile. Compute the tile size from the available width/height so the whole board fits with **no scrolling** on a 360×640 portrait screen and up.
+- Use `100dvh` (with a fallback) for full-height layout, to handle the iOS address bar.
+- Respect safe areas: `padding: env(safe-area-inset-*)`.
+- Prevent unwanted gestures on the game screen: `touch-action: manipulation` (no double-tap zoom), `overscroll-behavior: none` (no pull-to-refresh), `user-select: none` and `-webkit-touch-callout: none` on tiles (no long-press callout/selection).
+- Use **Pointer Events** (`pointerdown`/`pointerup`) for unified mouse/touch input. A long-press must cancel if the pointer moves more than ~10 px, and must not also trigger a reveal.
+- Desktop: right-click flags, `contextmenu` is prevented on the board only. Optional keyboard support: arrow keys move a focus cursor, Space/Enter reveals, F flags, S uses a scroll.
+- Desktop layout: centre the game in a max-width column (~520 px). It may grow tiles larger on big screens, up to a sensible cap.
+- Works in landscape on phones (the board may shrink, and the HUD can move to the side), but portrait is the primary layout.
+- Accessibility: tiles are buttons with `aria-label`s ("Hidden tile, row 2 column 3", "Bat, power 2, defeated"). Colour is never the only signal.
+
+---
+
+## 9. Milestones
+
+### Milestone 0: Project setup
+- Vite + TypeScript (strict) project, Vitest configured, ESLint/Prettier.
+- Scripts: `dev`, `build`, `preview`, `test`.
+- Basic `index.html` with viewport meta and an empty app shell.
+- **Done when:** `npm run dev` shows a placeholder page; `npm run test` runs a sample test; `npm run build` succeeds.
+
+### Milestone 1: The board (pure Minesweeper core)
+- Seeded RNG, floor generation (§4.3) using floor 1 from the config, adjacency computation, reveal, cascade, flagging.
+- Render the grid with CSS Grid; tap/click to reveal, right-click / long-press / flag mode to flag.
+- Revealing a monster for now just shows it (no combat yet).
+- **Tests:** same seed gives the same board; first tap always yields a 0-tile cascade; adjacency sums are correct; cascade stops at numbered tiles and never reveals monsters or flagged tiles; exact content counts match the config.
+- **Done when:** you can play a "board-clearing" Minesweeper-like game on phone and desktop, and the board fits the screen at 360×640 without scrolling.
+
+### Milestone 2: Combat, items, progression
+- Player stats, the HUD, combat on reveal, defeated tiles, XP and levelling, item collection by tapping, scrolls with targeting mode, stairs + descend confirmation, clear bonus, floors 1–10 from the config, death → Game Over screen.
+- **Tests:** damage formula with armor; XP thresholds and level-up healing; potion caps at max HP; armor cap converts to gold; scroll reveals 3×3 without combat; tapping a live revealed monster starts combat; death sets status `dead`.
+- **Done when:** a full run from floor 1 to death or floor 10 is playable.
+
+### Milestone 3: Shop, win condition, screens
+- Shop between floors (§2.8) with purchase validation; floor 10 Dragon + chest victory; title screen; floor summary; Victory screen; run stats.
+- **Tests:** can't buy without enough gold; armor purchase respects cap; the chest appears only after the Dragon is defeated; opening the chest sets `won`.
+- **Done when:** a complete run can be won or lost and you can start a new one from the title screen.
+
+### Milestone 4: Persistence
+- Auto-save after every action, "Continue" on the title screen, best results, settings. Versioned saves with graceful fallback.
+- **Done when:** refreshing the page mid-floor (including mid-shop) resumes exactly where you were; a corrupted/old save doesn't crash the game.
+
+### Milestone 5: Juice & polish
+- Flip animation, damage shake/flash, level-up effect, floating "+3 💰" / "-2 ❤️" numbers, optional web-audio blips with mute, reduced-motion support, How to Play overlay (3–4 short illustrated steps).
+- **Done when:** the game feels responsive and satisfying, and reduced motion disables shake/flip.
+
+### Milestone 6: PWA & deployment
+- `vite-plugin-pwa`: manifest (name, icons 192/512, theme colour, `display: standalone`, portrait orientation), offline caching of the app shell.
+- Deployment instructions in `README.md` for GitHub Pages and Netlify (including the Vite `base` setting).
+- **Done when:** the game can be added to an iPhone/Android home screen, launches full-screen, and works in airplane mode after the first load.
+
+---
+
+## 10. Testing Checklist (manual, every milestone from 1 onward)
+
+- [ ] iPhone Safari (portrait + landscape): taps, long-press flag, no zoom, no pull-to-refresh, no text-selection callout, safe areas respected.
+- [ ] Android Chrome: same as above, plus haptic on flag.
+- [ ] Desktop Chrome/Firefox/Safari/Edge: left-click reveal, right-click flag (no context menu), window resizing re-fits the board.
+- [ ] Small screen (360×640) and large screen (1920×1080): board fits without scrolling and tiles are ≥44 px on mobile.
+- [ ] Refresh mid-run resumes correctly (from M4).
+- [ ] Use Chrome DevTools device emulation during development, but always confirm on a **real phone** too (run `npm run dev -- --host` and open the LAN URL on the phone).
+
+---
+
+## 11. Out of Scope for v1 (ideas for later)
+- Daily seeded challenge with a shareable result.
+- Multiple hero classes (e.g. Knight starts with armor, Rogue starts with 3 scrolls).
+- Special tiles: traps, locked doors + keys, mimics disguised as chests, shrines.
+- Monsters with abilities (e.g. ghosts that don't count toward numbers, an Ogre that hits twice).
+- Endless mode past floor 10 with a leaderboard.
+- Pixel-art sprite sheet to replace emoji.
+- Cloud save / cross-device sync.
+
+---
+
+## 12. Definition of Done for v1
+A player on a phone or PC can open the URL (or the home-screen app), read How to Play, start a run, flip tiles with deduction from the numbers, fight monsters, collect items, level up, shop between floors, descend 10 floors, beat the Dragon or die trying, see their stats, and start again — with progress surviving a page refresh, and no scrolling, zooming or gesture glitches on mobile.

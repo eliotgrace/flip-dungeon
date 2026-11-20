@@ -1,0 +1,186 @@
+import type { ItemId, MonsterId, Player } from './game/types';
+
+/** Bump when the persisted shape changes; older saves are discarded. */
+export const SAVE_VERSION = 1;
+
+export const PLAYER_START: Readonly<Player> = {
+  hp: 10,
+  maxHp: 10,
+  armor: 0,
+  level: 1,
+  xp: 0,
+  gold: 0,
+  scrolls: 1,
+};
+
+export interface MonsterDefinition {
+  name: string;
+  power: number;
+}
+
+export const MONSTERS: Record<MonsterId, MonsterDefinition> = {
+  rat: { name: 'Rat', power: 1 },
+  bat: { name: 'Bat', power: 2 },
+  skeleton: { name: 'Skeleton', power: 3 },
+  goblin: { name: 'Goblin', power: 4 },
+  ghost: { name: 'Ghost', power: 5 },
+  ogre: { name: 'Ogre', power: 6 },
+  dragon: { name: 'Dragon', power: 9 },
+};
+
+/** Loot that can be placed on a floor. The chest is spawned on floor 10, not generated. */
+export type LootItemId = Exclude<ItemId, 'chest'>;
+
+export const ITEM_RULES = {
+  goldMin: 1,
+  goldMax: 3,
+  potionHeal: 4,
+  armorMax: 3,
+  armorOverflowGold: 3,
+  heartMaxHp: 2,
+  heartHeal: 2,
+} as const;
+
+export interface FloorConfig {
+  cols: number;
+  rows: number;
+  monsters: { id: MonsterId; count: number }[];
+  items: Record<LootItemId, number>;
+  stairs: boolean;
+}
+
+const loot = (
+  gold: number,
+  potion: number,
+  armor: number,
+  scroll: number,
+  heart: number,
+): Record<LootItemId, number> => ({ gold, potion, armor, scroll, heart });
+
+/** Floor table from §4.2 of the design plan. Floor 1 is index 0. */
+export const FLOORS: FloorConfig[] = [
+  {
+    cols: 6,
+    rows: 8,
+    monsters: [
+      { id: 'rat', count: 5 },
+      { id: 'bat', count: 2 },
+    ],
+    items: loot(4, 2, 0, 1, 0),
+    stairs: true,
+  },
+  {
+    cols: 6,
+    rows: 8,
+    monsters: [
+      { id: 'rat', count: 4 },
+      { id: 'bat', count: 3 },
+      { id: 'skeleton', count: 1 },
+    ],
+    items: loot(4, 2, 1, 0, 0),
+    stairs: true,
+  },
+  {
+    cols: 6,
+    rows: 8,
+    monsters: [
+      { id: 'rat', count: 3 },
+      { id: 'bat', count: 3 },
+      { id: 'skeleton', count: 2 },
+    ],
+    items: loot(5, 2, 0, 1, 1),
+    stairs: true,
+  },
+  {
+    cols: 7,
+    rows: 9,
+    monsters: [
+      { id: 'bat', count: 4 },
+      { id: 'skeleton', count: 3 },
+      { id: 'goblin', count: 1 },
+    ],
+    items: loot(5, 2, 1, 1, 0),
+    stairs: true,
+  },
+  {
+    cols: 7,
+    rows: 9,
+    monsters: [
+      { id: 'bat', count: 3 },
+      { id: 'skeleton', count: 3 },
+      { id: 'goblin', count: 2 },
+    ],
+    items: loot(6, 3, 0, 1, 1),
+    stairs: true,
+  },
+  {
+    cols: 7,
+    rows: 9,
+    monsters: [
+      { id: 'bat', count: 2 },
+      { id: 'skeleton', count: 3 },
+      { id: 'goblin', count: 2 },
+      { id: 'ghost', count: 1 },
+    ],
+    items: loot(6, 3, 1, 1, 0),
+    stairs: true,
+  },
+  {
+    cols: 7,
+    rows: 9,
+    monsters: [
+      { id: 'skeleton', count: 3 },
+      { id: 'goblin', count: 3 },
+      { id: 'ghost', count: 2 },
+    ],
+    items: loot(6, 3, 0, 1, 1),
+    stairs: true,
+  },
+  {
+    cols: 7,
+    rows: 10,
+    monsters: [
+      { id: 'skeleton', count: 3 },
+      { id: 'goblin', count: 3 },
+      { id: 'ghost', count: 2 },
+      { id: 'ogre', count: 1 },
+    ],
+    items: loot(7, 3, 1, 1, 0),
+    stairs: true,
+  },
+  {
+    cols: 7,
+    rows: 10,
+    monsters: [
+      { id: 'skeleton', count: 2 },
+      { id: 'goblin', count: 3 },
+      { id: 'ghost', count: 3 },
+      { id: 'ogre', count: 2 },
+    ],
+    items: loot(7, 3, 0, 1, 1),
+    stairs: true,
+  },
+  {
+    cols: 7,
+    rows: 10,
+    monsters: [
+      { id: 'skeleton', count: 2 },
+      { id: 'goblin', count: 2 },
+      { id: 'ghost', count: 2 },
+      { id: 'ogre', count: 2 },
+      { id: 'dragon', count: 1 },
+    ],
+    items: loot(8, 4, 0, 1, 0),
+    stairs: false,
+  },
+];
+
+export const FINAL_FLOOR = FLOORS.length;
+
+export function getFloorConfig(floor: number): FloorConfig {
+  const config = FLOORS[floor - 1];
+  if (!config) {
+    throw new Error(`No floor config for floor ${floor} (valid: 1-${FLOORS.length}).`);
+  }
+  return config;
+}

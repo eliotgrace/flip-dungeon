@@ -1,0 +1,57 @@
+export type MonsterId = 'rat' | 'bat' | 'skeleton' | 'goblin' | 'ghost' | 'ogre' | 'dragon';
+
+export type ItemId = 'gold' | 'potion' | 'armor' | 'scroll' | 'heart' | 'chest';
+
+export type TileContent =
+  | { kind: 'empty' }
+  | { kind: 'monster'; monster: MonsterId; power: number; alive: boolean }
+  | { kind: 'item'; item: ItemId; amount?: number; collected: boolean }
+  | { kind: 'stairs' };
+
+export interface Tile {
+  content: TileContent;
+  revealed: boolean;
+  flagged: boolean;
+  adjacentPower: number;
+}
+
+export interface Player {
+  hp: number;
+  maxHp: number;
+  armor: number;
+  level: number;
+  xp: number;
+  gold: number;
+  scrolls: number;
+}
+
+export type Status = 'awaitingFirstTap' | 'playing' | 'shop' | 'dead' | 'won';
+
+export interface RunStats {
+  monstersSlain: number;
+  goldEarned: number;
+  tilesRevealed: number;
+}
+
+export interface GameState {
+  version: number;
+  runSeed: number;
+  floor: number;
+  width: number;
+  height: number;
+  /** index = y * width + x */
+  tiles: Tile[];
+  player: Player;
+  status: Status;
+  stats: RunStats;
+  causeOfDeath?: MonsterId;
+}
+
+export type GameEvent =
+  | { type: 'revealed'; indices: number[] }
+  | { type: 'fought'; index: number; monster: MonsterId; damage: number; xp: number }
+  | { type: 'collected'; index: number; item: ItemId; amount?: number }
+  | { type: 'levelUp'; level: number }
+  | { type: 'died' }
+  | { type: 'floorCleared' }
+  | { type: 'won' };
