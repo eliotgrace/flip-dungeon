@@ -19,7 +19,10 @@ npm run format   # prettier
 
 - **Milestone 0 — Project setup:** done.
 - **Milestone 1 — The board:** done. Seeded floor generation, adjacency numbers, reveal,
-  cascade and flagging. Monsters are revealed but do not fight yet.
+  cascade and flagging.
+- **Milestone 2 — Combat & progression:** done. Player HUD (HP, armor, level/XP, gold),
+  combat and defeated tiles, item collection, scroll targeting, XP/levelling, stairs with
+  descend confirmation, clear bonus, floors 1–10 and the Game Over screen.
 
 Game logic lives in `src/game/` and is pure (no DOM, no `Math.random`, no timers). The UI
 in `src/ui/` renders state and turns pointer/touch/keyboard input into game actions.

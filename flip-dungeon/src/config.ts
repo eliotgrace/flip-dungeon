@@ -41,6 +41,14 @@ export const ITEM_RULES = {
   heartHeal: 2,
 } as const;
 
+/** Progress & floor-clear balance (§2.7, §2.6). */
+export const XP_PER_LEVEL = 5;
+export const LEVEL_UP_MAX_HP = 2;
+export const CLEAR_BONUS_GOLD = 5;
+
+/** Radius of the safe area revealed by a Scroll of Sight (1 = 3x3, §2.5). */
+export const SCROLL_RADIUS = 1;
+
 export interface FloorConfig {
   cols: number;
   rows: number;

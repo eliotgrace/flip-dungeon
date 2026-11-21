@@ -32,6 +32,24 @@ export function getNeighbours(index: number, width: number, height: number): num
   return neighbours;
 }
 
+/** All in-bounds indices within `radius` of `index`, including the tile itself. */
+export function getArea(index: number, width: number, height: number, radius: number): number[] {
+  const x = index % width;
+  const y = Math.floor(index / width);
+  const area: number[] = [];
+
+  for (let dy = -radius; dy <= radius; dy += 1) {
+    for (let dx = -radius; dx <= radius; dx += 1) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+      area.push(ny * width + nx);
+    }
+  }
+
+  return area;
+}
+
 /**
  * Fills in `adjacentPower` for every tile: the total power of monsters in its 8
  * neighbours. Computed once at generation and never updated (§2.1).

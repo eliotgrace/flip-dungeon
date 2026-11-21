@@ -1,10 +1,12 @@
 import './styles.css';
-import { MONSTERS } from './config';
-import { createRun, reveal, toggleFlag } from './game/actions';
-import type { GameState } from './game/types';
+import { CLEAR_BONUS_GOLD, MONSTERS } from './config';
+import { createRun, descend, reveal, toggleFlag, useScroll } from './game/actions';
+import { isFloorCleared } from './game/progression';
+import type { GameEvent, GameState } from './game/types';
 import { dismissHint, isHintDismissed } from './storage';
 import { attachBoardInput } from './ui/input';
 import { GameView } from './ui/render';
+import { showConfirm, showGameOver } from './ui/screens';
 import { ITEM_NAMES, ITEM_SPRITES, MONSTER_SPRITES } from './ui/sprites';
 
 function randomSeed(): number {
@@ -16,37 +18,82 @@ function randomSeed(): number {
   return Math.floor(Math.random() * 0x100000000) >>> 0;
 }
 
-/** Short feedback for a reveal, based on the directly tapped tile. */
-function describeReveal(state: GameState, indices: number[]): string {
-  const first = indices[0];
-  if (first === undefined) return '';
-  const tile = state.tiles[first];
-  if (!tile) return '';
+type CollectedEvent = Extract<GameEvent, { type: 'collected' }>;
 
-  const content = tile.content;
-  switch (content.kind) {
-    case 'monster': {
-      const definition = MONSTERS[content.monster];
-      return `${MONSTER_SPRITES[content.monster]} A ${definition.name} (power ${definition.power}) lurks here.`;
+function describeCollected(before: GameState, after: GameState, event: CollectedEvent): string {
+  switch (event.item) {
+    case 'gold':
+      return `${ITEM_SPRITES.gold} +${event.amount ?? 0} gold.`;
+    case 'potion': {
+      const healed = after.player.hp - before.player.hp;
+      return healed > 0
+        ? `${ITEM_SPRITES.potion} +${healed} HP.`
+        : `${ITEM_SPRITES.potion} Already at full HP.`;
     }
-    case 'item': {
-      const label =
-        content.item === 'gold' && content.amount
-          ? `${content.amount} gold`
-          : ITEM_NAMES[content.item];
-      return `${ITEM_SPRITES[content.item]} You spot: ${label}.`;
-    }
-    case 'stairs':
-      return '🪜 Stairs down!';
-    case 'empty':
-      return indices.length > 1 ? `Cleared ${indices.length} tiles.` : '';
+    case 'armor':
+      return after.player.armor > before.player.armor
+        ? `🛡️ Armor +1 (now ${after.player.armor}).`
+        : `${ITEM_SPRITES.gold} Armor was maxed — +${event.amount ?? 0} gold.`;
+    case 'scroll':
+      return `${ITEM_SPRITES.scroll} Scroll of Sight added.`;
+    case 'heart':
+      return `${ITEM_SPRITES.heart} +${after.player.maxHp - before.player.maxHp} max HP.`;
+    case 'chest':
+      return '';
   }
+}
+
+/** Short feedback for a reveal/combat/collection action. */
+function describeResult(before: GameState, after: GameState, events: GameEvent[]): string {
+  if (events.some((event) => event.type === 'died')) {
+    return `You fell on floor ${after.floor}.`;
+  }
+
+  const fought = events.find((event) => event.type === 'fought');
+  if (fought?.type === 'fought') {
+    const name = MONSTERS[fought.monster].name;
+    const hit =
+      fought.damage > 0 ? `${name} hits you for ${fought.damage}` : `${name} can't hurt you`;
+    const base = `${MONSTER_SPRITES[fought.monster]} ${hit} — slain! +${fought.xp} XP.`;
+    const levelled = events.some((event) => event.type === 'levelUp');
+    return levelled ? `${base} Level up!` : base;
+  }
+
+  const collected = events.find((event) => event.type === 'collected');
+  if (collected?.type === 'collected') return describeCollected(before, after, collected);
+
+  const revealed = events.find((event) => event.type === 'revealed');
+  if (revealed?.type === 'revealed') {
+    const index = revealed.indices[0];
+    const tile = index === undefined ? undefined : after.tiles[index];
+    if (!tile) return '';
+
+    switch (tile.content.kind) {
+      case 'item': {
+        const label =
+          tile.content.item === 'gold' && tile.content.amount
+            ? `${tile.content.amount} gold`
+            : ITEM_NAMES[tile.content.item];
+        return `${ITEM_SPRITES[tile.content.item]} You spot: ${label}.`;
+      }
+      case 'stairs':
+        return '⬇️ Stairs down! Tap them to descend.';
+      case 'empty':
+        return revealed.indices.length > 1 ? `Cleared ${revealed.indices.length} tiles.` : '';
+      case 'monster':
+        return '';
+    }
+  }
+
+  return '';
 }
 
 class Game {
   private state: GameState;
   private flagMode = false;
+  private scrollMode = false;
   private hintShown: boolean;
+  private gameOverOpen = false;
   private readonly view: GameView;
 
   constructor(root: HTMLElement) {
@@ -54,12 +101,13 @@ class Game {
     this.hintShown = !isHintDismissed();
     this.view = new GameView(root, {
       onToggleFlagMode: () => this.toggleFlagMode(),
-      onNewRun: () => this.newRun(),
+      onScroll: () => this.toggleScrollMode(),
+      onNewRun: () => this.promptNewRun(),
       onDismissHint: () => this.hideHint(),
     });
 
     attachBoardInput(this.view.board, {
-      isFlagMode: () => this.flagMode,
+      isFlagMode: () => this.flagMode && !this.scrollMode,
       onReveal: (index) => this.handleReveal(index),
       onToggleFlag: (index) => this.handleFlag(index),
     });
@@ -70,7 +118,10 @@ class Game {
   }
 
   private render(): void {
-    this.view.update(this.state, this.flagMode);
+    this.view.update(this.state, {
+      flagMode: this.flagMode,
+      scrollMode: this.scrollMode,
+    });
   }
 
   private hideHint(): void {
@@ -85,26 +136,53 @@ class Game {
   }
 
   private handleReveal(index: number): void {
-    const result = reveal(this.state, index);
+    if (this.state.status !== 'playing' && this.state.status !== 'awaitingFirstTap') return;
 
-    if (result.state === this.state) {
-      const tile = this.state.tiles[index];
-      if (tile?.flagged) {
-        this.view.setMessage('Flagged tiles are protected — unflag it first.');
-      } else if (tile?.revealed) {
-        this.view.setMessage('Already revealed.');
-      }
+    if (this.scrollMode) {
+      this.applyScroll(index);
+      return;
+    }
+
+    const tile = this.state.tiles[index];
+    if (tile?.revealed && tile.content.kind === 'stairs') {
+      this.promptDescend();
+      return;
+    }
+
+    const before = this.state;
+    const result = reveal(before, index);
+
+    if (result.state === before) {
+      this.describeNoop(index);
       return;
     }
 
     this.state = result.state;
     this.render();
     this.hideHint();
+    this.view.setMessage(describeResult(before, this.state, result.events));
+    this.checkGameOver();
+  }
 
-    const event = result.events[0];
-    this.view.setMessage(
-      event?.type === 'revealed' ? describeReveal(this.state, event.indices) : '',
-    );
+  private describeNoop(index: number): void {
+    const tile = this.state.tiles[index];
+    if (!tile) return;
+
+    if (tile.flagged) {
+      this.view.setMessage('Flagged tiles are protected — unflag it first.');
+    } else if (tile.content.kind === 'item' && tile.content.collected) {
+      this.view.setMessage('Already collected.');
+    } else if (tile.content.kind === 'monster' && !tile.content.alive) {
+      this.view.setMessage('Already defeated.');
+    } else if (
+      tile.content.kind === 'item' &&
+      tile.content.item === 'potion' &&
+      this.state.player.hp >= this.state.player.maxHp
+    ) {
+      this.view.setMessage('Already at full health');
+    } else if (tile.revealed) {
+      this.view.setMessage('');
+    }
   }
 
   private handleFlag(index: number): void {
@@ -124,15 +202,117 @@ class Game {
 
   private toggleFlagMode(): void {
     this.flagMode = !this.flagMode;
+    if (this.flagMode) this.scrollMode = false;
     this.render();
     this.view.setMessage(this.flagMode ? 'Flag mode on — tap tiles to flag.' : 'Flag mode off.');
   }
 
-  private newRun(): void {
+  private toggleScrollMode(): void {
+    if (this.state.status !== 'playing') {
+      this.view.setMessage('Tap a tile to open the floor first.');
+      return;
+    }
+    if (!this.scrollMode && this.state.player.scrolls <= 0) {
+      this.view.setMessage('No scrolls left — find one on the floor.');
+      return;
+    }
+
+    this.scrollMode = !this.scrollMode;
+    if (this.scrollMode) this.flagMode = false;
+    this.render();
+    this.view.setMessage(
+      this.scrollMode
+        ? 'Scroll ready — tap a tile to reveal the 3×3 around it.'
+        : 'Scroll cancelled.',
+    );
+  }
+
+  private applyScroll(index: number): void {
+    const before = this.state;
+
+    if (before.player.scrolls <= 0) {
+      this.scrollMode = false;
+      this.render();
+      this.view.setMessage('No scrolls left.');
+      return;
+    }
+
+    const result = useScroll(before, index);
+
+    if (result.state === before) {
+      // Nothing hidden in the area: keep targeting so another tile can be chosen.
+      this.view.setMessage('Nothing hidden there');
+      return;
+    }
+
+    this.state = result.state;
+    this.scrollMode = false;
+    this.render();
+
+    const revealed = result.events.find((event) => event.type === 'revealed');
+    const count = revealed?.type === 'revealed' ? revealed.indices.length : 0;
+    this.view.setMessage(
+      count > 0 ? `The scroll reveals ${count} tiles.` : 'Nothing new in that area.',
+    );
+  }
+
+  private promptDescend(): void {
+    const nextFloor = this.state.floor + 1;
+    const cleared = isFloorCleared(this.state.tiles);
+
+    showConfirm({
+      title: `Descend to floor ${nextFloor}?`,
+      body: cleared
+        ? `Floor cleared! +${CLEAR_BONUS_GOLD} gold.`
+        : `Leave floor ${this.state.floor} and go deeper.`,
+      confirmLabel: 'Descend',
+      cancelLabel: 'Stay',
+      onConfirm: () => this.doDescend(),
+    });
+  }
+
+  private doDescend(): void {
+    const before = this.state;
+    const result = descend(before);
+    if (result.state === before) return;
+
+    this.state = result.state;
+    this.scrollMode = false;
+    this.render();
+
+    const cleared = result.events.some((event) => event.type === 'floorCleared');
+    this.view.setMessage(
+      cleared
+        ? `Floor cleared! +${CLEAR_BONUS_GOLD} gold. Floor ${this.state.floor}.`
+        : `Floor ${this.state.floor}. Tap a tile to begin.`,
+    );
+  }
+
+  private promptNewRun(): void {
+    showConfirm({
+      title: 'Start a new run?',
+      body: 'Your current run will be lost.',
+      confirmLabel: 'New run',
+      cancelLabel: 'Keep playing',
+      onConfirm: () => this.startRun(),
+    });
+  }
+
+  private startRun(): void {
     this.state = createRun(randomSeed());
     this.flagMode = false;
+    this.scrollMode = false;
+    this.gameOverOpen = false;
     this.render();
+    this.view.setHintVisible(this.hintShown);
     this.view.setMessage('Tap any tile to enter the dungeon.');
+  }
+
+  private checkGameOver(): void {
+    if (this.state.status !== 'dead' || this.gameOverOpen) return;
+
+    this.gameOverOpen = true;
+    showGameOver(this.state, () => this.startRun());
   }
 }
 

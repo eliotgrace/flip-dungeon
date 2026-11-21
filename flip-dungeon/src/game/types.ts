@@ -52,6 +52,8 @@ export type GameEvent =
   | { type: 'fought'; index: number; monster: MonsterId; damage: number; xp: number }
   | { type: 'collected'; index: number; item: ItemId; amount?: number }
   | { type: 'levelUp'; level: number }
+  | { type: 'scrollUsed'; index: number }
+  | { type: 'descended'; floor: number }
   | { type: 'died' }
   | { type: 'floorCleared' }
   | { type: 'won' };

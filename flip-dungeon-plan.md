@@ -37,6 +37,7 @@
   - The monster is defeated. Player gains XP equal to `monster.power`.
   - The tile becomes a **defeated** tile (shows bones / a faded monster) and still displays its own adjacent-power number.
 - If HP reaches 0 → **Game Over**.
+- A killing blow ends the run before rewards: the monster still counts as slain, but no XP is awarded and a level-up cannot revive the player.
 - Monsters revealed *without* combat (by a Scroll of Sight, §2.5) stay **alive and revealed**. Tapping a revealed live monster starts combat with the same rule. This lets players come back once they're stronger.
 
 ### 2.4 Items
@@ -50,12 +51,17 @@ Revealed items are **not** collected automatically — the player taps a reveale
 | Scroll of Sight | Added to inventory. When used: player taps a tile, revealing the 3×3 area centred on it **safely** (no combat; monsters stay alive and visible) |
 | Heart | +2 max HP and +2 HP (rare) |
 
+Tapping a potion while at full HP does nothing: it stays on the board and is not consumed.
+
 ### 2.5 Using a scroll
-- An inventory button shows scroll count. Tapping it enters **scroll targeting mode** (clear visual state, cancel button). The next tile tap applies the scroll. Cascades still apply to any revealed `0` empty tiles.
+- An inventory button shows scroll count. Tapping it enters **scroll targeting mode** (clear visual state, cancel button). The next tile tap applies the scroll. Cascades still apply from every revealed `0` empty tile in the area.
+- The scroll reveals flagged tiles too, clearing the flag; flags only protect against ordinary taps and cascades.
+- The scroll is only consumed when its 3×3 area contains at least one hidden tile. Otherwise targeting mode stays active and the player is told "Nothing hidden there".
 
 ### 2.6 Stairs & floor progression
 - Revealing the stairs shows them. Tapping revealed stairs → confirm dialog ("Descend to floor N+1?") → floor summary → **shop** (§2.8) → next floor.
-- **Clear bonus:** if every non-monster tile is revealed when descending, award +5 gold and show "Floor cleared!".
+- **Clear bonus:** if every non-monster tile is revealed when descending, award +5 gold and show "Floor cleared!". Monsters — hidden, flagged, alive or defeated — never block the bonus, and items only need to be revealed, not collected.
+- Descending requires the stairs to be revealed; floor 10 has no stairs.
 
 ### 2.7 XP and levelling
 - XP needed for next level = `5 × currentLevel` (L1→2: 5 XP, L2→3: 10 XP, ...). XP carries over.
@@ -78,6 +84,7 @@ A simple screen with 3–4 offers and a "Continue" button.
 ### 2.10 Flagging
 - **Mobile:** long-press (~400 ms) toggles a flag, with a light haptic if available (`navigator.vibrate`, which isn't supported on iOS — fail silently). There is also a **Flag mode toggle button** in the HUD; while on, a tap toggles the flag instead of revealing.
 - **Desktop:** right-click toggles the flag (suppress the context menu on the board). Left-click reveals.
+- Flag mode and scroll targeting are mutually exclusive: enabling one cancels the other.
 
 ---
 
@@ -184,6 +191,7 @@ Use a **seeded PRNG** (e.g. mulberry32) so runs are reproducible from a seed. St
 - **Game logic is pure:** functions take a state plus an action and return a new state plus a list of **events** (e.g. `{type:'damaged', amount:2}`). No DOM, no `Math.random` (use the seeded RNG), no timers.
 - **The UI layer** renders from state and plays animations/sounds from events.
 - **Input is device-agnostic:** touch, mouse and keyboard all map to the same actions (`reveal(i)`, `toggleFlag(i)`, `useScroll(i)`, `collect(i)`, `descend()`, `buy(offerId)`).
+- **One tap, one resolver:** a tile tap calls `reveal(i)`, which reveals a hidden tile (fighting a monster immediately), fights a revealed live monster, or collects a revealed item. The smaller actions remain available for tests and future UI.
 
 ### 7.2 Folder structure
 ```

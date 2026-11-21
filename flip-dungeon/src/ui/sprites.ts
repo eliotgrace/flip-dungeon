@@ -29,7 +29,7 @@ export const ITEM_NAMES: Record<ItemId, string> = {
   chest: 'Treasure Chest',
 };
 
-export const STAIRS_SPRITE = '🪜';
+export const STAIRS_SPRITE = '⬇️';
 export const FLAG_SPRITE = '🚩';
 
 export function spriteFor(content: TileContent): string | null {

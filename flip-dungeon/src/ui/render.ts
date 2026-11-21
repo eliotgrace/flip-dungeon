@@ -1,5 +1,6 @@
 import { MONSTERS } from '../config';
 import { monsterLegend } from '../game/board';
+import { xpForNextLevel } from '../game/progression';
 import type { GameState, Tile } from '../game/types';
 import { FLAG_SPRITE, ITEM_NAMES, MONSTER_SPRITES, spriteFor } from './sprites';
 
@@ -10,8 +11,14 @@ const MIN_TILE_SIZE = 24;
 
 export interface GameViewHandlers {
   onToggleFlagMode: () => void;
+  onScroll: () => void;
   onNewRun: () => void;
   onDismissHint: () => void;
+}
+
+export interface GameViewMode {
+  flagMode: boolean;
+  scrollMode: boolean;
 }
 
 function describeTile(tile: Tile, row: number, column: number): string {
@@ -55,7 +62,19 @@ export class GameView {
   private readonly messageEl: HTMLElement;
   private readonly floorEl: HTMLElement;
   private readonly seedEl: HTMLElement;
+  private readonly hpEl: HTMLElement;
+  private readonly maxHpEl: HTMLElement;
+  private readonly hpFill: HTMLElement;
+  private readonly hpGroup: HTMLElement;
+  private readonly armorEl: HTMLElement;
+  private readonly armorGroup: HTMLElement;
+  private readonly levelEl: HTMLElement;
+  private readonly levelGroup: HTMLElement;
+  private readonly xpFill: HTMLElement;
+  private readonly goldEl: HTMLElement;
+  private readonly goldGroup: HTMLElement;
   private readonly flagButton: HTMLButtonElement;
+  private readonly scrollButton: HTMLButtonElement;
   private buttons: HTMLButtonElement[] = [];
   private cols = 0;
   private rows = 0;
@@ -70,6 +89,26 @@ export class GameView {
             <span class="seed" title="Run seed">#<span data-seed></span></span>
           </div>
         </header>
+        <div class="hud">
+          <div class="hud-group hud-hp" data-hp-group title="Hit points">
+            <span class="hud-icon" aria-hidden="true">❤️</span>
+            <span class="bar"><span class="bar-fill bar-hp" data-hp-fill></span></span>
+            <span class="hud-num"><span data-hp>10</span>/<span data-max-hp>10</span></span>
+          </div>
+          <div class="hud-group" data-armor-group title="Armor">
+            <span class="hud-icon" aria-hidden="true">🛡️</span>
+            <span class="hud-num" data-armor>0</span>
+          </div>
+          <div class="hud-group hud-level" data-level-group title="Level and XP">
+            <span class="hud-icon" aria-hidden="true">⭐</span>
+            <span class="hud-num" data-level>1</span>
+            <span class="bar bar-xp"><span class="bar-fill bar-xp-fill" data-xp-fill></span></span>
+          </div>
+          <div class="hud-group" data-gold-group title="Gold">
+            <span class="hud-icon" aria-hidden="true">💰</span>
+            <span class="hud-num" data-gold>0</span>
+          </div>
+        </div>
         <div class="legend" data-legend role="list" aria-label="Monsters on this floor" hidden></div>
         <div class="hint" data-hint hidden>
           <p class="hint-text">
@@ -84,8 +123,9 @@ export class GameView {
           <div class="board" data-board role="group" aria-label="Dungeon board"></div>
         </div>
         <footer class="bottombar">
-          <button type="button" class="btn" data-flag-mode aria-pressed="false">🚩 Flag mode</button>
-          <button type="button" class="btn" data-new-run>New board</button>
+          <button type="button" class="btn" data-flag-mode aria-pressed="false">🚩 Flag</button>
+          <button type="button" class="btn" data-scroll aria-pressed="false">📜 Scroll ×1</button>
+          <button type="button" class="btn" data-new-run>↻ New run</button>
         </footer>
       </div>
     `;
@@ -97,11 +137,24 @@ export class GameView {
     this.messageEl = root.querySelector<HTMLElement>('[data-message]')!;
     this.floorEl = root.querySelector<HTMLElement>('[data-floor]')!;
     this.seedEl = root.querySelector<HTMLElement>('[data-seed]')!;
+    this.hpEl = root.querySelector<HTMLElement>('[data-hp]')!;
+    this.maxHpEl = root.querySelector<HTMLElement>('[data-max-hp]')!;
+    this.hpFill = root.querySelector<HTMLElement>('[data-hp-fill]')!;
+    this.hpGroup = root.querySelector<HTMLElement>('[data-hp-group]')!;
+    this.armorEl = root.querySelector<HTMLElement>('[data-armor]')!;
+    this.armorGroup = root.querySelector<HTMLElement>('[data-armor-group]')!;
+    this.levelEl = root.querySelector<HTMLElement>('[data-level]')!;
+    this.levelGroup = root.querySelector<HTMLElement>('[data-level-group]')!;
+    this.xpFill = root.querySelector<HTMLElement>('[data-xp-fill]')!;
+    this.goldEl = root.querySelector<HTMLElement>('[data-gold]')!;
+    this.goldGroup = root.querySelector<HTMLElement>('[data-gold-group]')!;
     this.flagButton = root.querySelector<HTMLButtonElement>('[data-flag-mode]')!;
+    this.scrollButton = root.querySelector<HTMLButtonElement>('[data-scroll]')!;
     const newRunButton = root.querySelector<HTMLButtonElement>('[data-new-run]')!;
     const hintCloseButton = root.querySelector<HTMLButtonElement>('[data-hint-close]')!;
 
     this.flagButton.addEventListener('click', () => handlers.onToggleFlagMode());
+    this.scrollButton.addEventListener('click', () => handlers.onScroll());
     newRunButton.addEventListener('click', () => handlers.onNewRun());
     hintCloseButton.addEventListener('click', () => handlers.onDismissHint());
 
@@ -111,13 +164,24 @@ export class GameView {
     window.addEventListener('orientationchange', () => this.fit());
   }
 
-  update(state: GameState, flagMode: boolean): void {
+  update(state: GameState, mode: GameViewMode): void {
     this.floorEl.textContent = String(state.floor);
     this.seedEl.textContent = state.runSeed.toString(36).toUpperCase();
 
-    this.flagButton.classList.toggle('is-active', flagMode);
-    this.flagButton.setAttribute('aria-pressed', String(flagMode));
+    this.flagButton.classList.toggle('is-active', mode.flagMode);
+    this.flagButton.setAttribute('aria-pressed', String(mode.flagMode));
 
+    this.scrollButton.textContent = mode.scrollMode
+      ? '✕ Cancel scroll'
+      : `📜 Scroll ×${state.player.scrolls}`;
+    this.scrollButton.classList.toggle('is-active', mode.scrollMode);
+    this.scrollButton.setAttribute('aria-pressed', String(mode.scrollMode));
+    this.scrollButton.title = mode.scrollMode
+      ? 'Cancel scroll targeting'
+      : `Scroll of Sight (${state.player.scrolls} in inventory)`;
+    this.board.classList.toggle('is-targeting', mode.scrollMode);
+
+    this.renderHud(state);
     this.renderLegend(state);
 
     if (
@@ -146,6 +210,31 @@ export class GameView {
   setHintVisible(visible: boolean): void {
     this.hintEl.hidden = !visible;
     this.messageEl.hidden = visible;
+  }
+
+  private renderHud(state: GameState): void {
+    const player = state.player;
+
+    this.hpEl.textContent = String(player.hp);
+    this.maxHpEl.textContent = String(player.maxHp);
+    this.hpFill.style.width = `${player.maxHp > 0 ? (player.hp / player.maxHp) * 100 : 0}%`;
+    this.hpGroup.classList.toggle('is-low', player.hp <= player.maxHp * 0.3);
+    this.hpGroup.setAttribute('aria-label', `Hit points ${player.hp} of ${player.maxHp}`);
+
+    this.armorEl.textContent = String(player.armor);
+    this.armorGroup.setAttribute('aria-label', `Armor ${player.armor}`);
+
+    const needed = xpForNextLevel(player.level);
+    this.levelEl.textContent = String(player.level);
+    this.xpFill.style.width = `${Math.min(100, (player.xp / needed) * 100)}%`;
+    this.levelGroup.setAttribute(
+      'aria-label',
+      `Level ${player.level}, ${player.xp} of ${needed} XP`,
+    );
+    this.levelGroup.title = `Level ${player.level} — ${player.xp}/${needed} XP`;
+
+    this.goldEl.textContent = String(player.gold);
+    this.goldGroup.setAttribute('aria-label', `${player.gold} gold`);
   }
 
   private renderLegend(state: GameState): void {
@@ -214,8 +303,11 @@ export class GameView {
     } else {
       const content = tile.content;
       classes.push('tile--revealed', `tile--${content.kind}`);
+      if (content.kind === 'monster' && !content.alive) classes.push('tile--defeated');
+      if (content.kind === 'item' && content.collected) classes.push('tile--collected');
 
-      const sprite = spriteFor(content);
+      const showSprite = content.kind !== 'item' || !content.collected;
+      const sprite = showSprite ? spriteFor(content) : null;
       button.innerHTML = `${sprite ? `<span class="sprite">${sprite}</span>` : ''}${powerMarkup(tile)}`;
     }
 
