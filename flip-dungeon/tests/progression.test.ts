@@ -30,7 +30,7 @@ describe('xpForNextLevel', () => {
 });
 
 describe('grantXp', () => {
-  it('levels up, carries XP over and heals 5', () => {
+  it('levels up, carries XP over and heals a flat amount', () => {
     const result = grantXp(player({ hp: 3, xp: 4 }), 3);
 
     expect(result.player.level).toBe(2);
@@ -61,7 +61,7 @@ describe('grantXp', () => {
     expect(result.levels).toEqual([]);
   });
 
-  it('levels up exactly on the threshold and heals 5', () => {
+  it('levels up exactly on the threshold and heals a flat amount', () => {
     const result = grantXp(player({ hp: 2, xp: 0 }), 5);
 
     expect(result.player.level).toBe(2);

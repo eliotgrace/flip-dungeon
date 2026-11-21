@@ -68,7 +68,7 @@ Tapping a potion while at full HP does nothing: it stays on the board and is not
 
 ### 2.7 XP and levelling
 - XP needed for next level = `5 × currentLevel` (L1→2: 5 XP, L2→3: 10 XP, ...). XP carries over.
-- On level up: +2 max HP and heal 5 HP (not a full heal). Show a short celebratory animation.
+- On level up: +2 max HP and heal 2 HP (not a full heal). Show a short celebratory animation.
 
 ### 2.8 Shop (between floors)
 A simple screen with 3–4 offers and a "Continue" button.
@@ -122,20 +122,22 @@ A simple screen with 3–4 offers and a "Continue" button.
 
 | Floor | Grid (cols×rows) | Monsters (power×count) | Gold | Potions | Shield | Scrolls | Hearts |
 |---|---|---|---|---|---|---|---|
-| 1 | 6×8 | 1×9, 2×6, 3×2 | 4 | 1 | 0 | 1 | 0 |
-| 2 | 6×8 | 1×7, 2×6, 3×3, 4×1 | 4 | 1 | 1 | 0 | 0 |
-| 3 | 6×8 | 1×6, 2×6, 3×4, 4×1 | 5 | 2 | 0 | 1 | 1 |
-| 4 | 7×9 | 2×3, 3×3, 4×2, 5×1 | 5 | 1 | 1 | 0 | 0 |
-| 5 | 7×9 | 2×3, 3×3, 4×3, 5×1 | 6 | 2 | 0 | 1 | 1 |
-| 6 | 7×9 | 2×2, 3×3, 4×3, 5×2 | 6 | 1 | 1 | 0 | 0 |
-| 7 | 7×9 | 3×3, 4×3, 5×2, 6×1 | 6 | 2 | 0 | 1 | 1 |
-| 8 | 7×10 | 3×3, 4×3, 5×3, 6×1 | 7 | 1 | 1 | 0 | 0 |
-| 9 | 7×10 | 3×2, 4×3, 5×3, 6×2 | 7 | 2 | 0 | 1 | 1 |
-| 10 | 7×10 | 3×2, 4×2, 5×2, 6×2, Dragon×1 | 8 | 2 | 0 | 1 | 0 |
+| 1 | 6×8 | 1×7 | 4 | 2 | 0 | 1 | 0 |
+| 2 | 6×8 | 1×3, 2×3, 3×2 | 4 | 0 | 1 | 0 | 0 |
+| 3 | 6×8 | 1×2, 2×3, 3×3, 4×1 | 5 | 0 | 0 | 1 | 1 |
+| 4 | 7×9 | 5×1, 6×14 | 5 | 0 | 1 | 0 | 0 |
+| 5 | 7×9 | 6×15 | 6 | 1 | 0 | 1 | 1 |
+| 6 | 7×9 | 5×1, 6×15 | 6 | 0 | 1 | 0 | 0 |
+| 7 | 7×9 | 6×16 | 6 | 0 | 0 | 1 | 1 |
+| 8 | 7×10 | 5×1, 6×17 | 7 | 5 | 1 | 0 | 0 |
+| 9 | 7×10 | 6×18 | 7 | 5 | 0 | 1 | 1 |
+| 10 | 7×10 | 6×17, Dragon×1 | 8 | 6 | 0 | 1 | 0 |
 
 Every floor 1–9 has exactly one stairs tile. Floor 10 has no stairs; the chest appears where the Dragon was after it is defeated.
 
-The early floors were tuned with `npm run sim` (1,000 seeded runs per bot). Current result: the blind bot dies before floor 4 in 81.8% of runs and the oracle bot reaches floor 10 in 100% (targets: ≥80% and ≥70%).
+Monster density rises from 14.6% on floor 1 to 25.7% on floor 10 (with plateaus where discrete monster counts meet the ~25% cap), and total monster power rises every floor from 7 to 111.
+
+`npm run sim` (1,000 seeded runs per bot) reports the blind bot dying on floor 1 in 0.0% of runs, dying before floor 6 in 90.8%, and winning 0.2%; the oracle bot wins 100%, with floor-1 HP drawdown of 25% and floors 8–10 drawdowns of 68%/62%/78%.
 
 ### 4.3 Generation rules
 1. Wait for the player's first tap on the floor (tile `start`).

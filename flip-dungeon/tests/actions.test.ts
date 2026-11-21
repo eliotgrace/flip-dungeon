@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CLEAR_BONUS_GOLD,
   ITEM_RULES,
+  LEVEL_UP_HEAL,
   PLAYER_START,
   SAVE_VERSION,
   SCROLL_RADIUS,
@@ -246,7 +247,7 @@ describe('combat', () => {
     });
   });
 
-  it('levels up from a kill, raising max HP and healing 5', () => {
+  it('levels up from a kill, raising max HP and healing a flat amount', () => {
     const base = playing(21);
     const index = hiddenIndex(base);
     const state = setContent(
@@ -260,7 +261,7 @@ describe('combat', () => {
     expect(after.player.level).toBe(2);
     expect(after.player.xp).toBe(0);
     expect(after.player.maxHp).toBe(base.player.maxHp + 2);
-    expect(after.player.hp).toBe(6); // 1 HP after the hit, then +5 from the level-up
+    expect(after.player.hp).toBe(1 + LEVEL_UP_HEAL); // 1 HP after the hit, then the level heal
     expect(events).toContainEqual({ type: 'levelUp', level: 2 });
   });
 

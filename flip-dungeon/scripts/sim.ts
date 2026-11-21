@@ -1,9 +1,9 @@
-import { FINAL_FLOOR, SCROLL_RADIUS } from '../src/config';
+import { FINAL_FLOOR, FLOORS, MONSTERS, SCROLL_RADIUS } from '../src/config';
 import { createRun, descend, reveal, useScroll } from '../src/game/actions';
 import { getArea, getNeighbours } from '../src/game/board';
 import { resolveDamage } from '../src/game/progression';
 import { mulberry32 } from '../src/game/rng';
-import type { GameState, ItemId } from '../src/game/types';
+import type { GameState, ItemId, Player } from '../src/game/types';
 
 /**
  * Balance simulator for `npm run sim`.
@@ -12,15 +12,34 @@ import type { GameState, ItemId } from '../src/game/types';
  * - blind: random reveals, grabs what it can, descends as soon as the stairs appear;
  * - oracle: perfect knowledge, safe-path exploration, fights only with >= 3 HP spare.
  *
- * Until the M3 chest exists, reaching floor 10 counts as a win.
+ * Both bots keep playing floor 10 for the per-floor risk metrics. Reaching
+ * floor 10 alive counts as a "win" until the M3 chest exists, even if the bot
+ * later dies there.
  */
 
 const RUNS = 1000;
 const BASE_SEED = 1_000_003;
 const MAX_ACTIONS = 5000;
-const EARLY_DEATH_FLOOR = 4;
+const EARLY_DEATH_FLOOR = 6;
+/** Ignore tiny late-floor samples when checking the death-rate trend. */
+const MIN_DEATH_RATE_SAMPLE = 50;
 
-type Bot = (seed: number) => GameState;
+interface FloorTrace {
+  floor: number;
+  peakHp: number;
+  minHp: number;
+  maxHpSeen: number;
+  endHp: number;
+  descended: boolean;
+  died: boolean;
+}
+
+interface BotRun {
+  trace: FloorTrace[];
+  reachedFinal: boolean;
+}
+
+type Bot = (seed: number) => BotRun;
 
 const ITEM_PRIORITY: Record<ItemId, number> = {
   potion: 0,
@@ -30,6 +49,42 @@ const ITEM_PRIORITY: Record<ItemId, number> = {
   gold: 4,
   chest: 5,
 };
+
+function newTrace(floor: number, player: Player): FloorTrace {
+  return {
+    floor,
+    peakHp: player.hp,
+    minHp: player.hp,
+    maxHpSeen: player.maxHp,
+    endHp: player.hp,
+    descended: false,
+    died: false,
+  };
+}
+
+/** Track the floor's HP high-water mark and lowest point (drawdown). */
+function observe(run: BotRun, state: GameState): void {
+  const current = run.trace[run.trace.length - 1]!;
+  current.peakHp = Math.max(current.peakHp, state.player.hp);
+  current.minHp = Math.min(current.minHp, state.player.hp);
+  current.maxHpSeen = Math.max(current.maxHpSeen, state.player.maxHp);
+}
+
+function closeTrace(run: BotRun, state: GameState): void {
+  observe(run, state);
+  const current = run.trace[run.trace.length - 1]!;
+  current.endHp = state.player.hp;
+  if (state.status === 'dead') current.died = true;
+}
+
+/** Close the floor just left and start the trace for the new one. */
+function descendRun(run: BotRun, next: GameState): void {
+  const current = run.trace[run.trace.length - 1]!;
+  current.endHp = next.player.hp;
+  current.descended = true;
+  if (next.floor >= FINAL_FLOOR) run.reachedFinal = true;
+  run.trace.push(newTrace(next.floor, next.player));
+}
 
 function hiddenIndices(state: GameState): number[] {
   const hidden: number[] = [];
@@ -192,12 +247,15 @@ function chooseScrollTarget(state: GameState): number {
   return best;
 }
 
-function playBlind(runSeed: number): GameState {
+function playBlind(runSeed: number): BotRun {
   const rng = mulberry32((runSeed ^ 0x27d4eb2f) >>> 0);
   let state = createRun(runSeed);
+  const run: BotRun = { trace: [newTrace(1, state.player)], reachedFinal: false };
   let actions = 0;
 
-  while (state.status !== 'dead' && state.floor < FINAL_FLOOR && actions < MAX_ACTIONS) {
+  while (state.status !== 'dead' && actions < MAX_ACTIONS) {
+    observe(run, state);
+
     if (state.status === 'awaitingFirstTap') {
       state = reveal(state, Math.floor(rng() * state.tiles.length)).state;
       actions += 1;
@@ -216,6 +274,7 @@ function playBlind(runSeed: number): GameState {
     if (findRevealedStairs(state) >= 0) {
       const next = descend(state).state;
       if (next !== state) {
+        descendRun(run, next);
         state = next;
         actions += 1;
         continue;
@@ -229,15 +288,19 @@ function playBlind(runSeed: number): GameState {
     actions += 1;
   }
 
-  return state;
+  closeTrace(run, state);
+  return run;
 }
 
-function playOracle(runSeed: number): GameState {
+function playOracle(runSeed: number): BotRun {
   const rng = mulberry32((runSeed ^ 0x85ebca6b) >>> 0);
   let state = createRun(runSeed);
+  const run: BotRun = { trace: [newTrace(1, state.player)], reachedFinal: false };
   let actions = 0;
 
-  while (state.status !== 'dead' && state.floor < FINAL_FLOOR && actions < MAX_ACTIONS) {
+  while (state.status !== 'dead' && actions < MAX_ACTIONS) {
+    observe(run, state);
+
     if (state.status === 'awaitingFirstTap') {
       state = reveal(state, Math.floor(rng() * state.tiles.length)).state;
       actions += 1;
@@ -279,6 +342,7 @@ function playOracle(runSeed: number): GameState {
     if (findRevealedStairs(state) >= 0) {
       const next = descend(state).state;
       if (next !== state) {
+        descendRun(run, next);
         state = next;
         actions += 1;
         continue;
@@ -288,67 +352,216 @@ function playOracle(runSeed: number): GameState {
     break; // boxed in with no safe move left
   }
 
-  return state;
+  closeTrace(run, state);
+  return run;
+}
+
+interface FloorAggregate {
+  reached: number;
+  died: number;
+  lossPctTotal: number;
+  descents: number;
+  descendHpTotal: number;
 }
 
 interface Summary {
-  floors: number[];
+  floors: FloorAggregate[];
+  highest: number[];
   wins: number;
-  earlyDeaths: number;
+  beforeEarly: number;
+}
+
+function emptyFloors(): FloorAggregate[] {
+  return Array.from({ length: FINAL_FLOOR + 1 }, () => ({
+    reached: 0,
+    died: 0,
+    lossPctTotal: 0,
+    descents: 0,
+    descendHpTotal: 0,
+  }));
 }
 
 function simulate(bot: Bot): Summary {
-  const floors = Array.from({ length: FINAL_FLOOR + 1 }, () => 0);
+  const floors = emptyFloors();
+  const highest = Array.from({ length: FINAL_FLOOR + 1 }, () => 0);
   let wins = 0;
-  let earlyDeaths = 0;
+  let beforeEarly = 0;
 
-  for (let run = 0; run < RUNS; run += 1) {
-    const seed = BASE_SEED + run;
-    const state = bot(seed);
-    floors[state.floor] = (floors[state.floor] ?? 0) + 1;
+  for (let runIndex = 0; runIndex < RUNS; runIndex += 1) {
+    const run = bot(BASE_SEED + runIndex);
 
-    if (state.floor >= FINAL_FLOOR && state.status !== 'dead') wins += 1;
-    if (state.status === 'dead' && state.floor < EARLY_DEATH_FLOOR) earlyDeaths += 1;
+    for (const trace of run.trace) {
+      const aggregate = floors[trace.floor]!;
+      aggregate.reached += 1;
+      if (trace.died) aggregate.died += 1;
+      const drawdown = Math.max(0, trace.peakHp - trace.minHp);
+      aggregate.lossPctTotal += (drawdown / trace.maxHpSeen) * 100;
+      if (trace.descended) {
+        aggregate.descents += 1;
+        aggregate.descendHpTotal += trace.endHp;
+      }
+    }
+
+    if (run.reachedFinal) wins += 1;
+    if (run.trace.some((trace) => trace.died && trace.floor < EARLY_DEATH_FLOOR)) beforeEarly += 1;
+    highest[run.trace[run.trace.length - 1]!.floor] += 1;
   }
 
-  return { floors, wins, earlyDeaths };
+  return { floors, highest, wins, beforeEarly };
+}
+
+function averageLossPct(summary: Summary, floor: number): number {
+  const aggregate = summary.floors[floor]!;
+  return aggregate.reached === 0 ? 0 : aggregate.lossPctTotal / aggregate.reached;
+}
+
+function deathRate(summary: Summary, floor: number): number {
+  const aggregate = summary.floors[floor]!;
+  return aggregate.reached === 0 ? 0 : aggregate.died / aggregate.reached;
+}
+
+function printCurve(): { density: number[]; power: number[] } {
+  console.log('\nFloor curve');
+  console.log('  Floor  Grid  Monsters  Density  Power');
+
+  const density: number[] = [];
+  const power: number[] = [];
+
+  FLOORS.forEach((config, index) => {
+    const floor = index + 1;
+    const monsters = config.monsters.reduce((sum, entry) => sum + entry.count, 0);
+    const totalPower = config.monsters.reduce(
+      (sum, entry) => sum + entry.count * MONSTERS[entry.id].power,
+      0,
+    );
+    const share = (monsters / (config.cols * config.rows)) * 100;
+    density.push(share);
+    power.push(totalPower);
+    console.log(
+      `  ${String(floor).padStart(5)}  ${config.cols}x${config.rows}  ${String(monsters).padStart(8)}  ${share
+        .toFixed(1)
+        .padStart(6)}%  ${String(totalPower).padStart(5)}`,
+    );
+  });
+
+  return { density, power };
 }
 
 function printSummary(name: string, summary: Summary): void {
   console.log(`\n${name}`);
-  console.log('  Floor reached:');
+  console.log('  (HP lost% is the floor drawdown from its peak HP; Avg HP is at descent)');
+  console.log('  Floor  Reached  Died  Death%  HP lost%  Avg HP on descend');
   for (let floor = 1; floor <= FINAL_FLOOR; floor += 1) {
-    const count = summary.floors[floor] ?? 0;
-    const share = ((count / RUNS) * 100).toFixed(1).padStart(5);
-    console.log(`    ${String(floor).padStart(2)}: ${String(count).padStart(4)}  ${share}%`);
+    const aggregate = summary.floors[floor]!;
+    const noisy = aggregate.reached < MIN_DEATH_RATE_SAMPLE;
+    const rate =
+      aggregate.reached === 0
+        ? '   -'
+        : `${((aggregate.died / aggregate.reached) * 100).toFixed(1)}%${noisy ? '*' : ''}`;
+    const loss =
+      aggregate.reached === 0
+        ? '   -'
+        : `${(aggregate.lossPctTotal / aggregate.reached).toFixed(1)}%`;
+    const descendHp =
+      aggregate.descents === 0
+        ? '   -'
+        : (aggregate.descendHpTotal / aggregate.descents).toFixed(1);
+    console.log(
+      `  ${String(floor).padStart(5)}  ${String(aggregate.reached).padStart(7)}  ${String(aggregate.died).padStart(4)}  ${rate.padStart(6)}  ${loss.padStart(7)}  ${String(descendHp).padStart(6)}`,
+    );
   }
-  console.log(`  Win rate (floor ${FINAL_FLOOR}): ${((summary.wins / RUNS) * 100).toFixed(1)}%`);
+
+  const hasNoisyFloors = summary.floors.some(
+    (aggregate) => aggregate.reached > 0 && aggregate.reached < MIN_DEATH_RATE_SAMPLE,
+  );
+  if (hasNoisyFloors) {
+    console.log(
+      `  * fewer than ${MIN_DEATH_RATE_SAMPLE} runs reached this floor; its death rate is noisy and excluded from the trend check`,
+    );
+  }
   console.log(
-    `  Died before floor ${EARLY_DEATH_FLOOR}: ${((summary.earlyDeaths / RUNS) * 100).toFixed(1)}%`,
+    `  Win rate (reached floor ${FINAL_FLOOR}): ${((summary.wins / RUNS) * 100).toFixed(1)}%`,
+  );
+  console.log(
+    `  Died before floor ${EARLY_DEATH_FLOOR}: ${((summary.beforeEarly / RUNS) * 100).toFixed(1)}%`,
+  );
+  console.log(
+    `  Floor reached distribution: ${summary.highest
+      .slice(1)
+      .map((count, index) => `${index + 1}: ${((count / RUNS) * 100).toFixed(1)}%`)
+      .join(' · ')}`,
   );
 }
 
 const started = Date.now();
 console.log(`Flip Dungeon balance sim — ${RUNS} seeded runs per bot (seeds ${BASE_SEED}+n)`);
 
+const { density, power } = printCurve();
 const blind = simulate(playBlind);
 const oracle = simulate(playOracle);
-
 printSummary('Blind bot', blind);
 printSummary('Oracle bot', oracle);
 
-const blindEarlyRate = blind.earlyDeaths / RUNS;
+const blindFloor1 = deathRate(blind, 1);
+const blindBeforeEarly = blind.beforeEarly / RUNS;
+const blindWinRate = blind.wins / RUNS;
+const blindRates = blind.floors
+  .slice(1)
+  .map((aggregate, index) => ({
+    floor: index + 1,
+    reached: aggregate.reached,
+    rate: deathRate(blind, index + 1),
+  }))
+  .filter((entry) => entry.reached >= MIN_DEATH_RATE_SAMPLE)
+  .map((entry) => entry.rate);
+const blindRising = blindRates.every(
+  (rate, index) => index === 0 || rate >= blindRates[index - 1]!,
+);
 const oracleWinRate = oracle.wins / RUNS;
-const blindPass = blindEarlyRate >= 0.8;
-const oraclePass = oracleWinRate >= 0.7;
+const oracleFloor1 = averageLossPct(oracle, 1);
+const oracleLate = [8, 9, 10].map((floor) => averageLossPct(oracle, floor));
 
-console.log('\nTargets:');
-console.log(
-  `  Blind dies before floor ${EARLY_DEATH_FLOOR} >= 80%: ${blindPass ? 'PASS' : 'FAIL'} (${(
-    blindEarlyRate * 100
-  ).toFixed(1)}%)`,
-);
-console.log(
-  `  Oracle wins >= 70%: ${oraclePass ? 'PASS' : 'FAIL'} (${(oracleWinRate * 100).toFixed(1)}%)`,
-);
+const floor1DensityOk = density[0]! >= 14 && density[0]! <= 16;
+const floor10DensityOk = density[FINAL_FLOOR - 1]! >= 24 && density[FINAL_FLOOR - 1]! <= 26.5;
+const densityRising = density.every((value, index) => index === 0 || value >= density[index - 1]!);
+const powerRising = power.every((value, index) => index === 0 || value > power[index - 1]!);
+
+const checks: [string, boolean, string][] = [
+  ['Density starts near 15%', floor1DensityOk, `${density[0]!.toFixed(1)}%`],
+  [
+    'Density reaches ~25% by floor 10',
+    floor10DensityOk,
+    `${density[FINAL_FLOOR - 1]!.toFixed(1)}%`,
+  ],
+  ['Density never falls', densityRising, density.map((value) => value.toFixed(1)).join(' → ')],
+  ['Total power rises every floor', powerRising, power.join(' → ')],
+  ['Blind dies on floor 1 at most 25%', blindFloor1 <= 0.25, `${(blindFloor1 * 100).toFixed(1)}%`],
+  [
+    `Blind dies before floor ${EARLY_DEATH_FLOOR} at least 90%`,
+    blindBeforeEarly >= 0.9,
+    `${(blindBeforeEarly * 100).toFixed(1)}%`,
+  ],
+  ['Blind wins under 1%', blindWinRate < 0.01, `${(blindWinRate * 100).toFixed(1)}%`],
+  [
+    `Blind per-floor death rate never falls (n>=${MIN_DEATH_RATE_SAMPLE})`,
+    blindRising,
+    blindRates.map((rate) => `${(rate * 100).toFixed(1)}%`).join(' → '),
+  ],
+  ['Oracle wins at least 90%', oracleWinRate >= 0.9, `${(oracleWinRate * 100).toFixed(1)}%`],
+  [
+    'Oracle floor 1 HP loss ~20%',
+    oracleFloor1 >= 10 && oracleFloor1 <= 30,
+    `${oracleFloor1.toFixed(1)}%`,
+  ],
+  [
+    'Oracle floors 8–10 HP loss >= 50%',
+    oracleLate.every((value) => value >= 50),
+    oracleLate.map((value) => `${value.toFixed(1)}%`).join(' → '),
+  ],
+];
+
+console.log('\nBalance checks');
+for (const [label, pass, detail] of checks) {
+  console.log(`  ${pass ? 'PASS' : 'FAIL'}  ${label}: ${detail}`);
+}
 console.log(`\nCompleted in ${((Date.now() - started) / 1000).toFixed(1)}s`);
