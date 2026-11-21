@@ -29,7 +29,9 @@
 - Tapping a **flagged** tile does nothing (protects against mis-taps). The player must unflag first.
 - **First reveal of each floor is always safe:** the board is generated *after* the first tap, guaranteeing that the tapped tile is `empty` and none of its 8 neighbours contain a monster (so it has adjacent power 0 and cascades).
 - **Cascade (flood fill):** if a revealed tile is `empty` with adjacent power `0`, automatically reveal all its unflagged hidden neighbours, recursively continuing through further `empty`/`0` tiles. Cascades can reveal items and stairs (they are revealed, not collected). Cascades never reveal monsters (guaranteed by the 0 rule).
-- Revealed non-monster tiles display their adjacent-power number (hide it when 0). On item/stairs tiles, show the number small in a corner.
+- Revealed deduction numbers are full-size and colour-coded in the centre (blank when 0), except on uncollected items, live monsters and stairs, which keep their icon centred and show the number in a readable, high-contrast corner.
+- A collected item tile renders exactly like an empty tile (no icon or tint). A defeated monster swaps the layout: the number is full-size and centred, with a small faded monster emoji in a corner.
+- Accessibility labels include the deduction number, e.g. "Empty, 4 nearby power" or "Defeated bat, 10 nearby power".
 
 ### 2.3 Monsters & combat
 - When a player **directly reveals a monster**, combat happens immediately:
@@ -162,6 +164,7 @@ Use a **seeded PRNG** (e.g. mulberry32) so runs are reproducible from a seed. St
 - Flip animation when revealing (CSS 3D rotate or scale, ≤150 ms; cascades staggered slightly).
 - Screen/tile shake and red flash when damaged; green flash on heal; gold sparkle on level up.
 - Number colours like classic Minesweeper (1 blue, 2 green, 3 red, 4 navy, 5 maroon, 6+ teal/black). Ensure good contrast.
+- **Tile layout:** deduction numbers are full-size and colour-coded in the centre. Uncollected items, live monsters and stairs keep the icon centred with a larger, high-contrast number in the corner; defeated monsters swap this (centred number, small faded emoji in a corner), and collected items render like empty tiles with no icon or tint.
 - Respect `prefers-reduced-motion` (disable shakes/flips).
 
 ### Art
@@ -292,7 +295,7 @@ type GameEvent =
 - Desktop: right-click flags, `contextmenu` is prevented on the board only. Optional keyboard support: arrow keys move a focus cursor, Space/Enter reveals, F flags, S uses a scroll.
 - Desktop layout: centre the game in a max-width column (~520 px). It may grow tiles larger on big screens, up to a sensible cap.
 - Works in landscape on phones (the board may shrink, and the HUD can move to the side), but portrait is the primary layout.
-- Accessibility: tiles are buttons with `aria-label`s ("Hidden tile, row 2 column 3", "Bat, power 2, defeated"). Colour is never the only signal.
+- Accessibility: tiles are buttons with `aria-label`s ("Hidden tile, row 2 column 3", "Defeated bat, 10 nearby power"). Colour is never the only signal.
 
 ---
 

@@ -30,22 +30,23 @@ function describeTile(tile: Tile, row: number, column: number): string {
       : `Hidden tile, row ${row} column ${column}`;
   }
 
+  const nearby = tile.adjacentPower > 0 ? `, ${tile.adjacentPower} nearby power` : '';
+
   switch (content.kind) {
     case 'monster':
-      return `${MONSTERS[content.monster].name}, power ${content.power}${
-        content.alive ? '' : ', defeated'
-      }`;
+      return content.alive
+        ? `${MONSTERS[content.monster].name}, power ${content.power}${nearby}`
+        : `Defeated ${MONSTERS[content.monster].name.toLowerCase()}${nearby}`;
     case 'item': {
+      if (content.collected) return `Empty${nearby}`;
       const name = ITEM_NAMES[content.item];
       const amount = content.amount === undefined ? '' : ` (${content.amount})`;
-      return `${name}${amount}${content.collected ? ', collected' : ''}`;
+      return `${name}${amount}${nearby}`;
     }
     case 'stairs':
-      return 'Stairs down';
+      return `Stairs down${nearby}`;
     case 'empty':
-      return tile.adjacentPower > 0
-        ? `Empty tile, ${tile.adjacentPower} adjacent power`
-        : 'Empty tile';
+      return `Empty${nearby}`;
   }
 }
 
