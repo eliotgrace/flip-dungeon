@@ -38,7 +38,10 @@ export function devPlayerForFloor(floor: number): Player {
   return {
     hp: maxHp,
     maxHp,
-    armor: Math.min(ITEM_RULES.armorMax, Math.floor((floor - 1) / DEV_FLOOR_START.armorEvery)),
+    shield: Math.min(
+      ITEM_RULES.shieldMax,
+      Math.floor((floor - 1) / DEV_FLOOR_START.shieldEvery) * ITEM_RULES.shieldPerItem,
+    ),
     level: PLAYER_START.level + levels,
     xp: 0,
     gold: (floor - 1) * DEV_FLOOR_START.goldPerFloor,

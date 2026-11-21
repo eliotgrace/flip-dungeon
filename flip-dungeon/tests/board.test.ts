@@ -202,7 +202,9 @@ describe('monsterLegend', () => {
     const { tiles } = generateFloor(2024, 1, 20);
     const legend = monsterLegend(tiles);
 
-    expect(legend.map((entry) => entry.monster)).toEqual(['rat', 'bat']);
+    expect(new Set(legend.map((entry) => entry.monster))).toEqual(
+      new Set(profile.monsters.map((monster) => monster.id)),
+    );
     for (const entry of legend) {
       const configured = profile.monsters.find((monster) => monster.id === entry.monster);
       expect(entry.total).toBe(configured?.count);

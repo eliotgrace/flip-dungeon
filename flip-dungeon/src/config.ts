@@ -6,7 +6,7 @@ export const SAVE_VERSION = 1;
 export const PLAYER_START: Readonly<Player> = {
   hp: 10,
   maxHp: 10,
-  armor: 0,
+  shield: 0,
   level: 1,
   xp: 0,
   gold: 0,
@@ -34,9 +34,10 @@ export type LootItemId = Exclude<ItemId, 'chest'>;
 export const ITEM_RULES = {
   goldMin: 1,
   goldMax: 3,
-  potionHeal: 4,
-  armorMax: 3,
-  armorOverflowGold: 3,
+  potionHeal: 3,
+  shieldPerItem: 3,
+  shieldMax: 6,
+  shieldOverflowGold: 3,
   heartMaxHp: 2,
   heartHeal: 2,
 } as const;
@@ -44,6 +45,7 @@ export const ITEM_RULES = {
 /** Progress & floor-clear balance (§2.7, §2.6). */
 export const XP_PER_LEVEL = 5;
 export const LEVEL_UP_MAX_HP = 2;
+export const LEVEL_UP_HEAL = 5;
 export const CLEAR_BONUS_GOLD = 5;
 
 /** Radius of the safe area revealed by a Scroll of Sight (1 = 3x3, §2.5). */
@@ -57,8 +59,8 @@ export const SCROLL_RADIUS = 1;
 export const DEV_FLOOR_START = {
   /** One level per this many floors already cleared. */
   levelEvery: 2,
-  /** +1 armor per this many floors already cleared (capped by armorMax). */
-  armorEvery: 3,
+  /** +3 shield per this many floors already cleared (capped by shieldMax). */
+  shieldEvery: 3,
   /** Gold per floor already cleared. */
   goldPerFloor: 7,
   /** +1 scroll per this many floors already cleared. */
@@ -76,10 +78,10 @@ export interface FloorConfig {
 const loot = (
   gold: number,
   potion: number,
-  armor: number,
+  shield: number,
   scroll: number,
   heart: number,
-): Record<LootItemId, number> => ({ gold, potion, armor, scroll, heart });
+): Record<LootItemId, number> => ({ gold, potion, shield, scroll, heart });
 
 /** Floor table from §4.2 of the design plan. Floor 1 is index 0. */
 export const FLOORS: FloorConfig[] = [
@@ -87,30 +89,33 @@ export const FLOORS: FloorConfig[] = [
     cols: 6,
     rows: 8,
     monsters: [
-      { id: 'rat', count: 5 },
-      { id: 'bat', count: 2 },
-    ],
-    items: loot(4, 2, 0, 1, 0),
-    stairs: true,
-  },
-  {
-    cols: 6,
-    rows: 8,
-    monsters: [
-      { id: 'rat', count: 4 },
-      { id: 'bat', count: 3 },
-      { id: 'skeleton', count: 1 },
-    ],
-    items: loot(4, 2, 1, 0, 0),
-    stairs: true,
-  },
-  {
-    cols: 6,
-    rows: 8,
-    monsters: [
-      { id: 'rat', count: 3 },
-      { id: 'bat', count: 3 },
+      { id: 'rat', count: 9 },
+      { id: 'bat', count: 6 },
       { id: 'skeleton', count: 2 },
+    ],
+    items: loot(4, 1, 0, 1, 0),
+    stairs: true,
+  },
+  {
+    cols: 6,
+    rows: 8,
+    monsters: [
+      { id: 'rat', count: 7 },
+      { id: 'bat', count: 6 },
+      { id: 'skeleton', count: 3 },
+      { id: 'goblin', count: 1 },
+    ],
+    items: loot(4, 1, 1, 0, 0),
+    stairs: true,
+  },
+  {
+    cols: 6,
+    rows: 8,
+    monsters: [
+      { id: 'rat', count: 6 },
+      { id: 'bat', count: 6 },
+      { id: 'skeleton', count: 4 },
+      { id: 'goblin', count: 1 },
     ],
     items: loot(5, 2, 0, 1, 1),
     stairs: true,
@@ -119,11 +124,12 @@ export const FLOORS: FloorConfig[] = [
     cols: 7,
     rows: 9,
     monsters: [
-      { id: 'bat', count: 4 },
+      { id: 'bat', count: 3 },
       { id: 'skeleton', count: 3 },
-      { id: 'goblin', count: 1 },
+      { id: 'goblin', count: 2 },
+      { id: 'ghost', count: 1 },
     ],
-    items: loot(5, 2, 1, 1, 0),
+    items: loot(5, 1, 1, 0, 0),
     stairs: true,
   },
   {
@@ -132,9 +138,10 @@ export const FLOORS: FloorConfig[] = [
     monsters: [
       { id: 'bat', count: 3 },
       { id: 'skeleton', count: 3 },
-      { id: 'goblin', count: 2 },
+      { id: 'goblin', count: 3 },
+      { id: 'ghost', count: 1 },
     ],
-    items: loot(6, 3, 0, 1, 1),
+    items: loot(6, 2, 0, 1, 1),
     stairs: true,
   },
   {
@@ -143,10 +150,10 @@ export const FLOORS: FloorConfig[] = [
     monsters: [
       { id: 'bat', count: 2 },
       { id: 'skeleton', count: 3 },
-      { id: 'goblin', count: 2 },
-      { id: 'ghost', count: 1 },
+      { id: 'goblin', count: 3 },
+      { id: 'ghost', count: 2 },
     ],
-    items: loot(6, 3, 1, 1, 0),
+    items: loot(6, 1, 1, 0, 0),
     stairs: true,
   },
   {
@@ -156,8 +163,9 @@ export const FLOORS: FloorConfig[] = [
       { id: 'skeleton', count: 3 },
       { id: 'goblin', count: 3 },
       { id: 'ghost', count: 2 },
+      { id: 'ogre', count: 1 },
     ],
-    items: loot(6, 3, 0, 1, 1),
+    items: loot(6, 2, 0, 1, 1),
     stairs: true,
   },
   {
@@ -166,10 +174,10 @@ export const FLOORS: FloorConfig[] = [
     monsters: [
       { id: 'skeleton', count: 3 },
       { id: 'goblin', count: 3 },
-      { id: 'ghost', count: 2 },
+      { id: 'ghost', count: 3 },
       { id: 'ogre', count: 1 },
     ],
-    items: loot(7, 3, 1, 1, 0),
+    items: loot(7, 1, 1, 0, 0),
     stairs: true,
   },
   {
@@ -181,7 +189,7 @@ export const FLOORS: FloorConfig[] = [
       { id: 'ghost', count: 3 },
       { id: 'ogre', count: 2 },
     ],
-    items: loot(7, 3, 0, 1, 1),
+    items: loot(7, 2, 0, 1, 1),
     stairs: true,
   },
   {
@@ -194,7 +202,7 @@ export const FLOORS: FloorConfig[] = [
       { id: 'ogre', count: 2 },
       { id: 'dragon', count: 1 },
     ],
-    items: loot(8, 4, 0, 1, 0),
+    items: loot(8, 2, 0, 1, 0),
     stairs: false,
   },
 ];

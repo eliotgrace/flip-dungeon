@@ -14,7 +14,7 @@ export const MONSTER_SPRITES: Record<MonsterId, string> = {
 export const ITEM_SPRITES: Record<ItemId, string> = {
   gold: '💰',
   potion: '🧪',
-  armor: '🛡️',
+  shield: '🛡️',
   scroll: '📜',
   heart: '❤️',
   chest: '🎁',
@@ -23,7 +23,7 @@ export const ITEM_SPRITES: Record<ItemId, string> = {
 export const ITEM_NAMES: Record<ItemId, string> = {
   gold: 'Gold',
   potion: 'Potion',
-  armor: 'Armor',
+  shield: 'Shield',
   scroll: 'Scroll of Sight',
   heart: 'Heart',
   chest: 'Treasure Chest',

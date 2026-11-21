@@ -9,7 +9,7 @@ import {
 } from '../config';
 import { blankTiles, cascadeReveal, cloneTiles, getArea } from './board';
 import { generateFloor } from './generate';
-import { calculateDamage, grantXp, isFloorCleared } from './progression';
+import { resolveDamage, grantXp, isFloorCleared } from './progression';
 import type { GameEvent, GameState, Player, RunStats, Status } from './types';
 
 export interface ActionResult {
@@ -143,14 +143,15 @@ function fight(state: GameState, index: number, prefix: GameEvent[]): ActionResu
   }
 
   const monster = tile.content;
-  const damage = calculateDamage(monster.power, state.player.armor);
+  const { absorbed, damage } = resolveDamage(monster.power, state.player.shield);
   tile.content = { ...monster, alive: false };
 
+  const shield = state.player.shield - absorbed;
   const hp = Math.max(0, state.player.hp - damage);
   const stats: RunStats = { ...state.stats, monstersSlain: state.stats.monstersSlain + 1 };
   const events: GameEvent[] = [
     ...prefix,
-    { type: 'fought', index, monster: monster.monster, damage, xp: monster.power },
+    { type: 'fought', index, monster: monster.monster, damage, absorbed, xp: monster.power },
   ];
 
   if (hp <= 0) {
@@ -159,7 +160,7 @@ function fight(state: GameState, index: number, prefix: GameEvent[]): ActionResu
       state: {
         ...state,
         tiles,
-        player: { ...state.player, hp: 0 },
+        player: { ...state.player, hp: 0, shield },
         stats,
         status: 'dead',
         causeOfDeath: monster.monster,
@@ -168,7 +169,7 @@ function fight(state: GameState, index: number, prefix: GameEvent[]): ActionResu
     };
   }
 
-  const xpResult = grantXp({ ...state.player, hp }, monster.power);
+  const xpResult = grantXp({ ...state.player, hp, shield }, monster.power);
   for (const level of xpResult.levels) events.push({ type: 'levelUp', level });
 
   return {
@@ -208,13 +209,13 @@ export function collect(state: GameState, index: number): ActionResult {
     case 'potion':
       player.hp = Math.min(player.maxHp, player.hp + ITEM_RULES.potionHeal);
       break;
-    case 'armor':
-      if (player.armor >= ITEM_RULES.armorMax) {
-        amount = ITEM_RULES.armorOverflowGold;
+    case 'shield':
+      if (player.shield >= ITEM_RULES.shieldMax) {
+        amount = ITEM_RULES.shieldOverflowGold;
         player.gold += amount;
         stats.goldEarned += amount;
       } else {
-        player.armor += 1;
+        player.shield = Math.min(ITEM_RULES.shieldMax, player.shield + ITEM_RULES.shieldPerItem);
       }
       break;
     case 'scroll':

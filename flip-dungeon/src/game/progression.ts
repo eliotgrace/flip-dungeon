@@ -1,4 +1,4 @@
-import { LEVEL_UP_MAX_HP, XP_PER_LEVEL } from '../config';
+import { LEVEL_UP_HEAL, LEVEL_UP_MAX_HP, XP_PER_LEVEL } from '../config';
 import type { Player, Tile } from './types';
 
 /** XP required to go from `level` to `level + 1` (§2.7). */
@@ -6,9 +6,17 @@ export function xpForNextLevel(level: number): number {
   return XP_PER_LEVEL * level;
 }
 
-/** Damage taken from a monster after armor, never negative (§2.3). */
-export function calculateDamage(power: number, armor: number): number {
-  return Math.max(0, power - armor);
+export interface DamageResult {
+  /** Shield points consumed by the blow. */
+  absorbed: number;
+  /** Damage left over for HP after the shield. */
+  damage: number;
+}
+
+/** Damage hits the shield first, then HP; shield points are consumed (§2.3). */
+export function resolveDamage(power: number, shield: number): DamageResult {
+  const absorbed = Math.min(Math.max(0, shield), Math.max(0, power));
+  return { absorbed, damage: Math.max(0, power - absorbed) };
 }
 
 export interface XpResult {
@@ -19,7 +27,7 @@ export interface XpResult {
 
 /**
  * Adds XP, carrying the remainder over and levelling up as often as the total
- * allows. Each level grants +2 max HP and a full heal (§2.7).
+ * allows. Each level grants +2 max HP and heals 5 HP (§2.7).
  */
 export function grantXp(player: Player, amount: number): XpResult {
   let xp = player.xp + amount;
@@ -40,7 +48,8 @@ export function grantXp(player: Player, amount: number): XpResult {
       xp,
       level,
       maxHp,
-      hp: levels.length > 0 ? maxHp : player.hp,
+      hp:
+        levels.length > 0 ? Math.min(maxHp, player.hp + levels.length * LEVEL_UP_HEAL) : player.hp,
     },
     levels,
   };

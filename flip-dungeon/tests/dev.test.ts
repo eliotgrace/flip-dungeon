@@ -49,7 +49,7 @@ describe('devPlayerForFloor', () => {
     expect(devPlayerForFloor(1)).toEqual({ ...PLAYER_START });
   });
 
-  it('scales level, HP, armor, gold and scrolls for a deeper floor', () => {
+  it('scales level, HP, shield, gold and scrolls for a deeper floor', () => {
     const player = devPlayerForFloor(5);
     const levels = Math.floor((5 - 1) / DEV_FLOOR_START.levelEvery);
 
@@ -59,15 +59,15 @@ describe('devPlayerForFloor', () => {
     expect(player.maxHp).toBe(14);
     expect(player.hp).toBe(player.maxHp);
     expect(player.xp).toBe(0);
-    expect(player.armor).toBe(1);
+    expect(player.shield).toBe(3);
     expect(player.gold).toBe((5 - 1) * DEV_FLOOR_START.goldPerFloor);
     expect(player.scrolls).toBe(
       PLAYER_START.scrolls + Math.floor((5 - 1) / DEV_FLOOR_START.scrollEvery),
     );
   });
 
-  it('never exceeds the armor cap on the deepest floor', () => {
-    expect(devPlayerForFloor(FINAL_FLOOR).armor).toBe(ITEM_RULES.armorMax);
+  it('never exceeds the shield cap on the deepest floor', () => {
+    expect(devPlayerForFloor(FINAL_FLOOR).shield).toBe(ITEM_RULES.shieldMax);
   });
 });
 

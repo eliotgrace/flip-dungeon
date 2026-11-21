@@ -6,7 +6,7 @@
 
 ## 1. Pitch
 
-**Minesweeper meets a dungeon crawl.** Each floor is a grid of face-down tiles. Tap a tile to flip it: you might find gold, a potion, armor, a monster, or the stairs down. Revealed tiles show a number — the **total power of monsters in the 8 surrounding tiles** — so you can deduce where danger hides. Fight what you must, grab what you can, find the stairs, and go deeper. Reach floor 10 and slay the Dragon to win.
+**Minesweeper meets a dungeon crawl.** Each floor is a grid of face-down tiles. Tap a tile to flip it: you might find gold, a potion, a shield, a monster, or the stairs down. Revealed tiles show a number — the **total power of monsters in the 8 surrounding tiles** — so you can deduce where danger hides. Fight what you must, grab what you can, find the stairs, and go deeper. Reach floor 10 and slay the Dragon to win.
 
 - **Platform:** Web browser — mobile (portrait, touch) and desktop (mouse/keyboard). One codebase.
 - **Session length:** 1–3 minutes per floor, ~20–30 minutes per full run.
@@ -35,10 +35,11 @@
 
 ### 2.3 Monsters & combat
 - When a player **directly reveals a monster**, combat happens immediately:
-  - Player takes damage `max(0, monster.power - player.armor)`.
+  - Player takes `monster.power` damage. Shield points absorb up to the remaining shield first (`min(shield, damage)`) and are used up; any remainder is subtracted from HP.
   - The monster is defeated. Player gains XP equal to `monster.power`.
   - The tile becomes a **defeated** tile (shows bones / a faded monster) and still displays its own adjacent-power number.
 - If HP reaches 0 → **Game Over**.
+- Shield is a consumable pool: it carries between fights and floors and does not regenerate.
 - A killing blow ends the run before rewards: the monster still counts as slain, but no XP is awarded and a level-up cannot revive the player.
 - Monsters revealed *without* combat (by a Scroll of Sight, §2.5) stay **alive and revealed**. Tapping a revealed live monster starts combat with the same rule. This lets players come back once they're stronger.
 
@@ -48,8 +49,8 @@ Revealed items are **not** collected automatically — the player taps a reveale
 | Item | Effect |
 |---|---|
 | Gold | +1 to +3 gold (rolled at generation) |
-| Potion | Heal 4 HP (not above max) |
-| Armor | +1 armor (max armor 3; if at max, converts to +3 gold) |
+| Potion | Heal 3 HP (not above max) |
+| Shield | +3 shield points (max 6; if at max, converts to +3 gold) |
 | Scroll of Sight | Added to inventory. When used: player taps a tile, revealing the 3×3 area centred on it **safely** (no combat; monsters stay alive and visible) |
 | Heart | +2 max HP and +2 HP (rare) |
 
@@ -67,7 +68,7 @@ Tapping a potion while at full HP does nothing: it stays on the board and is not
 
 ### 2.7 XP and levelling
 - XP needed for next level = `5 × currentLevel` (L1→2: 5 XP, L2→3: 10 XP, ...). XP carries over.
-- On level up: +2 max HP and **full heal**. Show a short celebratory animation.
+- On level up: +2 max HP and heal 5 HP (not a full heal). Show a short celebratory animation.
 
 ### 2.8 Shop (between floors)
 A simple screen with 3–4 offers and a "Continue" button.
@@ -76,7 +77,7 @@ A simple screen with 3–4 offers and a "Continue" button.
 |---|---|
 | Potion (heal 5 now) | 3 gold |
 | Scroll of Sight | 5 gold |
-| +1 Armor (max 3) | 8 gold |
+| +3 Shield (max 6) | 8 gold |
 | +3 Max HP | 10 gold |
 
 ### 2.9 Win / lose
@@ -95,7 +96,7 @@ A simple screen with 3–4 offers and a "Continue" button.
 | Stat | Start |
 |---|---|
 | HP / Max HP | 10 / 10 |
-| Armor | 0 |
+| Shield | 0 |
 | Level | 1 |
 | XP | 0 |
 | Gold | 0 |
@@ -117,22 +118,24 @@ A simple screen with 3–4 offers and a "Continue" button.
 | 6 | Ogre | 👹 |
 | 9 | Dragon (floor 10 only) | 🐉 |
 
-### 4.2 Floor table (starting values — tune through playtesting)
+### 4.2 Floor table (tuned with `npm run sim`)
 
-| Floor | Grid (cols×rows) | Monsters (power×count) | Gold | Potions | Armor | Scrolls | Hearts |
+| Floor | Grid (cols×rows) | Monsters (power×count) | Gold | Potions | Shield | Scrolls | Hearts |
 |---|---|---|---|---|---|---|---|
-| 1 | 6×8 | 1×5, 2×2 | 4 | 2 | 0 | 1 | 0 |
-| 2 | 6×8 | 1×4, 2×3, 3×1 | 4 | 2 | 1 | 0 | 0 |
-| 3 | 6×8 | 1×3, 2×3, 3×2 | 5 | 2 | 0 | 1 | 1 |
-| 4 | 7×9 | 2×4, 3×3, 4×1 | 5 | 2 | 1 | 1 | 0 |
-| 5 | 7×9 | 2×3, 3×3, 4×2 | 6 | 3 | 0 | 1 | 1 |
-| 6 | 7×9 | 2×2, 3×3, 4×2, 5×1 | 6 | 3 | 1 | 1 | 0 |
-| 7 | 7×9 | 3×3, 4×3, 5×2 | 6 | 3 | 0 | 1 | 1 |
-| 8 | 7×10 | 3×3, 4×3, 5×2, 6×1 | 7 | 3 | 1 | 1 | 0 |
-| 9 | 7×10 | 3×2, 4×3, 5×3, 6×2 | 7 | 3 | 0 | 1 | 1 |
-| 10 | 7×10 | 3×2, 4×2, 5×2, 6×2, Dragon×1 | 8 | 4 | 0 | 1 | 0 |
+| 1 | 6×8 | 1×9, 2×6, 3×2 | 4 | 1 | 0 | 1 | 0 |
+| 2 | 6×8 | 1×7, 2×6, 3×3, 4×1 | 4 | 1 | 1 | 0 | 0 |
+| 3 | 6×8 | 1×6, 2×6, 3×4, 4×1 | 5 | 2 | 0 | 1 | 1 |
+| 4 | 7×9 | 2×3, 3×3, 4×2, 5×1 | 5 | 1 | 1 | 0 | 0 |
+| 5 | 7×9 | 2×3, 3×3, 4×3, 5×1 | 6 | 2 | 0 | 1 | 1 |
+| 6 | 7×9 | 2×2, 3×3, 4×3, 5×2 | 6 | 1 | 1 | 0 | 0 |
+| 7 | 7×9 | 3×3, 4×3, 5×2, 6×1 | 6 | 2 | 0 | 1 | 1 |
+| 8 | 7×10 | 3×3, 4×3, 5×3, 6×1 | 7 | 1 | 1 | 0 | 0 |
+| 9 | 7×10 | 3×2, 4×3, 5×3, 6×2 | 7 | 2 | 0 | 1 | 1 |
+| 10 | 7×10 | 3×2, 4×2, 5×2, 6×2, Dragon×1 | 8 | 2 | 0 | 1 | 0 |
 
 Every floor 1–9 has exactly one stairs tile. Floor 10 has no stairs; the chest appears where the Dragon was after it is defeated.
+
+The early floors were tuned with `npm run sim` (1,000 seeded runs per bot). Current result: the blind bot dies before floor 4 in 81.8% of runs and the oracle bot reaches floor 10 in 100% (targets: ≥80% and ≥70%).
 
 ### 4.3 Generation rules
 1. Wait for the player's first tap on the floor (tile `start`).
@@ -151,7 +154,7 @@ Use a **seeded PRNG** (e.g. mulberry32) so runs are reproducible from a seed. St
 
 1. **Title screen:** game name, "New Run", "Continue" (only if a saved run exists), best result ("Best: Floor 7, Level 5"), short "How to play".
 2. **Game screen** (portrait-first layout):
-   - **Top HUD:** ❤️ HP/Max (with a bar), 🛡️ armor, ⭐ level + XP bar, 💰 gold, floor number.
+   - **Top HUD:** ❤️ HP/Max (with a bar), 🛡️ shield, ⭐ level + XP bar, 💰 gold, floor number.
    - **Monster legend:** a compact row under the HUD listing every monster type on the floor — emoji, remaining count and power (`🐀×4 ·1 🦇×2 ·2`). Hidden until the floor is generated; a fully defeated type stays listed, faded with a struck-through `×0`. Accessible labels read "Rat, power 1, 2 of 3 undefeated".
    - **First-play hint:** a dismissible banner ("Numbers show the total power of nearby monsters. Rats = 1, Bats = 2…") with an × button. It replaces the message line while visible so the board keeps its size on a 360×640 screen, and is dismissed by × or by the first reveal; dismissal is remembered in settings.
    - **Board:** centred, as large as the viewport allows, square tiles.
@@ -233,7 +236,7 @@ flip-dungeon/
 ### 7.3 Core types (guide; adjust as needed)
 ```ts
 type MonsterId = 'rat' | 'bat' | 'skeleton' | 'goblin' | 'ghost' | 'ogre' | 'dragon';
-type ItemId = 'gold' | 'potion' | 'armor' | 'scroll' | 'heart' | 'chest';
+type ItemId = 'gold' | 'potion' | 'shield' | 'scroll' | 'heart' | 'chest';
 
 type TileContent =
   | { kind: 'empty' }
@@ -249,7 +252,7 @@ interface Tile {
 }
 
 interface Player {
-  hp: number; maxHp: number; armor: number;
+  hp: number; maxHp: number; shield: number;
   level: number; xp: number; gold: number; scrolls: number;
 }
 
@@ -269,7 +272,7 @@ interface GameState {
 
 type GameEvent =
   | { type: 'revealed'; indices: number[] }
-  | { type: 'fought'; index: number; monster: MonsterId; damage: number; xp: number }
+  | { type: 'fought'; index: number; monster: MonsterId; damage: number; absorbed: number; xp: number }
   | { type: 'collected'; index: number; item: ItemId; amount?: number }
   | { type: 'levelUp'; level: number }
   | { type: 'died' } | { type: 'floorCleared' } | { type: 'won' };
@@ -316,12 +319,12 @@ type GameEvent =
 
 ### Milestone 2: Combat, items, progression
 - Player stats, the HUD, combat on reveal, defeated tiles, XP and levelling, item collection by tapping, scrolls with targeting mode, stairs + descend confirmation, clear bonus, floors 1–10 from the config, death → Game Over screen.
-- **Tests:** damage formula with armor; XP thresholds and level-up healing; potion caps at max HP; armor cap converts to gold; scroll reveals 3×3 without combat; tapping a live revealed monster starts combat; death sets status `dead`.
+- **Tests:** damage formula with shield; XP thresholds and level-up healing; potion caps at max HP; shield cap converts to gold; scroll reveals 3×3 without combat; tapping a live revealed monster starts combat; death sets status `dead`.
 - **Done when:** a full run from floor 1 to death or floor 10 is playable.
 
 ### Milestone 3: Shop, win condition, screens
 - Shop between floors (§2.8) with purchase validation; floor 10 Dragon + chest victory; title screen; floor summary; Victory screen; run stats.
-- **Tests:** can't buy without enough gold; armor purchase respects cap; the chest appears only after the Dragon is defeated; opening the chest sets `won`.
+- **Tests:** can't buy without enough gold; shield purchase respects cap; the chest appears only after the Dragon is defeated; opening the chest sets `won`.
 - **Done when:** a complete run can be won or lost and you can start a new one from the title screen.
 
 ### Milestone 4: Persistence
@@ -352,7 +355,7 @@ type GameEvent =
 
 ## 11. Out of Scope for v1 (ideas for later)
 - Daily seeded challenge with a shareable result.
-- Multiple hero classes (e.g. Knight starts with armor, Rogue starts with 3 scrolls).
+- Multiple hero classes (e.g. Knight starts with shield, Rogue starts with 3 scrolls).
 - Special tiles: traps, locked doors + keys, mimics disguised as chests, shrines.
 - Monsters with abilities (e.g. ghosts that don't count toward numbers, an Ogre that hits twice).
 - Endless mode past floor 10 with a leaderboard.

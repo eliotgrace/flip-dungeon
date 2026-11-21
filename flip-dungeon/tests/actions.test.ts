@@ -180,11 +180,11 @@ describe('reveal', () => {
 });
 
 describe('combat', () => {
-  it('deals monster power minus armor and defeats the monster', () => {
+  it('spends shield first and defeats the monster', () => {
     const base = playing(11);
     const index = hiddenIndex(base);
     const state = setContent(
-      { ...base, player: { ...base.player, armor: 1 } },
+      { ...base, player: { ...base.player, shield: 1 } },
       index,
       monsterTile('skeleton', 3),
     );
@@ -192,6 +192,7 @@ describe('combat', () => {
     const { state: after, events } = reveal(state, index);
 
     expect(after.player.hp).toBe(base.player.hp - 2);
+    expect(after.player.shield).toBe(0);
     expect(after.player.xp).toBe(3);
     expect(after.stats.monstersSlain).toBe(1);
     expect(after.tiles[index]!.content).toMatchObject({ kind: 'monster', alive: false });
@@ -201,15 +202,16 @@ describe('combat', () => {
       index,
       monster: 'skeleton',
       damage: 2,
+      absorbed: 1,
       xp: 3,
     });
   });
 
-  it('never deals negative damage when armor covers the blow', () => {
+  it('uses the shield without hurting HP when it covers the blow', () => {
     const base = playing(12);
     const index = hiddenIndex(base);
     const state = setContent(
-      { ...base, player: { ...base.player, armor: 3 } },
+      { ...base, player: { ...base.player, shield: 3 } },
       index,
       monsterTile('rat', 1),
     );
@@ -217,10 +219,34 @@ describe('combat', () => {
     const { state: after } = reveal(state, index);
 
     expect(after.player.hp).toBe(base.player.hp);
+    expect(after.player.shield).toBe(2);
     expect(after.tiles[index]!.content).toMatchObject({ alive: false });
   });
 
-  it('levels up from a kill, raising max HP and fully healing', () => {
+  it('uses the shield up before HP on a bigger hit', () => {
+    const base = playing(13);
+    const index = hiddenIndex(base);
+    const state = setContent(
+      { ...base, player: { ...base.player, shield: 2 } },
+      index,
+      monsterTile('goblin', 4),
+    );
+
+    const { state: after, events } = reveal(state, index);
+
+    expect(after.player.shield).toBe(0);
+    expect(after.player.hp).toBe(base.player.hp - 2);
+    expect(events).toContainEqual({
+      type: 'fought',
+      index,
+      monster: 'goblin',
+      damage: 2,
+      absorbed: 2,
+      xp: 4,
+    });
+  });
+
+  it('levels up from a kill, raising max HP and healing 5', () => {
     const base = playing(21);
     const index = hiddenIndex(base);
     const state = setContent(
@@ -234,7 +260,7 @@ describe('combat', () => {
     expect(after.player.level).toBe(2);
     expect(after.player.xp).toBe(0);
     expect(after.player.maxHp).toBe(base.player.maxHp + 2);
-    expect(after.player.hp).toBe(after.player.maxHp);
+    expect(after.player.hp).toBe(6); // 1 HP after the hit, then +5 from the level-up
     expect(events).toContainEqual({ type: 'levelUp', level: 2 });
   });
 
@@ -287,7 +313,14 @@ describe('combat', () => {
 
     expect(after.player.hp).toBe(base.player.hp - 2);
     expect(after.tiles[index]!.content).toMatchObject({ alive: false });
-    expect(events).toContainEqual({ type: 'fought', index, monster: 'bat', damage: 2, xp: 2 });
+    expect(events).toContainEqual({
+      type: 'fought',
+      index,
+      monster: 'bat',
+      damage: 2,
+      absorbed: 0,
+      xp: 2,
+    });
   });
 
   it('does nothing when tapping an already defeated monster', () => {
@@ -324,9 +357,12 @@ describe('collecting items', () => {
     expect(after.tiles[index]!.content).toMatchObject({ kind: 'item', collected: true });
   });
 
-  it('heals with a potion but caps at max HP', () => {
-    const { after } = collectAt(itemTile('potion'), { hp: 8, maxHp: 10 });
-    expect(after.player.hp).toBe(10);
+  it('heals 3 with a potion but caps at max HP', () => {
+    const { after } = collectAt(itemTile('potion'), { hp: 5, maxHp: 10 });
+    expect(after.player.hp).toBe(8);
+
+    const capped = collectAt(itemTile('potion'), { hp: 9, maxHp: 10 });
+    expect(capped.after.player.hp).toBe(10);
   });
 
   it('leaves a potion on the board when already at full health', () => {
@@ -336,24 +372,27 @@ describe('collecting items', () => {
     expect(after.tiles[index]!.content).toMatchObject({ kind: 'item', collected: false });
   });
 
-  it('raises armor up to the cap', () => {
-    const { after } = collectAt(itemTile('armor'), { armor: 2 });
+  it('adds 3 shield points, up to the cap', () => {
+    const fromEmpty = collectAt(itemTile('shield'), { shield: 0 });
+    expect(fromEmpty.after.player.shield).toBe(ITEM_RULES.shieldPerItem);
 
-    expect(after.player.armor).toBe(ITEM_RULES.armorMax);
-    expect(after.player.gold).toBe(0);
+    const nearCap = collectAt(itemTile('shield'), { shield: ITEM_RULES.shieldMax - 1 });
+    expect(nearCap.after.player.shield).toBe(ITEM_RULES.shieldMax);
   });
 
-  it('converts armor into gold once the cap is reached', () => {
-    const { after, events, index } = collectAt(itemTile('armor'), { armor: ITEM_RULES.armorMax });
+  it('converts shield into gold once the cap is reached', () => {
+    const { after, events, index } = collectAt(itemTile('shield'), {
+      shield: ITEM_RULES.shieldMax,
+    });
 
-    expect(after.player.armor).toBe(ITEM_RULES.armorMax);
-    expect(after.player.gold).toBe(ITEM_RULES.armorOverflowGold);
-    expect(after.stats.goldEarned).toBe(ITEM_RULES.armorOverflowGold);
+    expect(after.player.shield).toBe(ITEM_RULES.shieldMax);
+    expect(after.player.gold).toBe(ITEM_RULES.shieldOverflowGold);
+    expect(after.stats.goldEarned).toBe(ITEM_RULES.shieldOverflowGold);
     expect(events).toContainEqual({
       type: 'collected',
       index,
-      item: 'armor',
-      amount: ITEM_RULES.armorOverflowGold,
+      item: 'shield',
+      amount: ITEM_RULES.shieldOverflowGold,
     });
   });
 

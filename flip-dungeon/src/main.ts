@@ -31,10 +31,10 @@ function describeCollected(before: GameState, after: GameState, event: Collected
         ? `${ITEM_SPRITES.potion} +${healed} HP.`
         : `${ITEM_SPRITES.potion} Already at full HP.`;
     }
-    case 'armor':
-      return after.player.armor > before.player.armor
-        ? `🛡️ Armor +1 (now ${after.player.armor}).`
-        : `${ITEM_SPRITES.gold} Armor was maxed — +${event.amount ?? 0} gold.`;
+    case 'shield':
+      return after.player.shield > before.player.shield
+        ? `🛡️ +${after.player.shield - before.player.shield} shield (now ${after.player.shield}).`
+        : `${ITEM_SPRITES.gold} Shield maxed — +${event.amount ?? 0} gold.`;
     case 'scroll':
       return `${ITEM_SPRITES.scroll} Scroll of Sight added.`;
     case 'heart':
@@ -53,8 +53,16 @@ function describeResult(before: GameState, after: GameState, events: GameEvent[]
   const fought = events.find((event) => event.type === 'fought');
   if (fought?.type === 'fought') {
     const name = MONSTERS[fought.monster].name;
-    const hit =
-      fought.damage > 0 ? `${name} hits you for ${fought.damage}` : `${name} can't hurt you`;
+    let hit: string;
+    if (fought.absorbed > 0 && fought.damage > 0) {
+      hit = `${name} hits your shield for ${fought.absorbed} and you for ${fought.damage}`;
+    } else if (fought.absorbed > 0) {
+      hit = `${name} hits your shield for ${fought.absorbed}`;
+    } else if (fought.damage > 0) {
+      hit = `${name} hits you for ${fought.damage}`;
+    } else {
+      hit = `${name} can't hurt you`;
+    }
     const base = `${MONSTER_SPRITES[fought.monster]} ${hit} — slain! +${fought.xp} XP.`;
     const levelled = events.some((event) => event.type === 'levelUp');
     return levelled ? `${base} Level up!` : base;

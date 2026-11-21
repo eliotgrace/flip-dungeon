@@ -1,6 +1,6 @@
 export type MonsterId = 'rat' | 'bat' | 'skeleton' | 'goblin' | 'ghost' | 'ogre' | 'dragon';
 
-export type ItemId = 'gold' | 'potion' | 'armor' | 'scroll' | 'heart' | 'chest';
+export type ItemId = 'gold' | 'potion' | 'shield' | 'scroll' | 'heart' | 'chest';
 
 export type TileContent =
   | { kind: 'empty' }
@@ -18,7 +18,7 @@ export interface Tile {
 export interface Player {
   hp: number;
   maxHp: number;
-  armor: number;
+  shield: number;
   level: number;
   xp: number;
   gold: number;
@@ -49,7 +49,14 @@ export interface GameState {
 
 export type GameEvent =
   | { type: 'revealed'; indices: number[] }
-  | { type: 'fought'; index: number; monster: MonsterId; damage: number; xp: number }
+  | {
+      type: 'fought';
+      index: number;
+      monster: MonsterId;
+      damage: number;
+      absorbed: number;
+      xp: number;
+    }
   | { type: 'collected'; index: number; item: ItemId; amount?: number }
   | { type: 'levelUp'; level: number }
   | { type: 'scrollUsed'; index: number }

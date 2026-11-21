@@ -67,8 +67,8 @@ export class GameView {
   private readonly maxHpEl: HTMLElement;
   private readonly hpFill: HTMLElement;
   private readonly hpGroup: HTMLElement;
-  private readonly armorEl: HTMLElement;
-  private readonly armorGroup: HTMLElement;
+  private readonly shieldEl: HTMLElement;
+  private readonly shieldGroup: HTMLElement;
   private readonly levelEl: HTMLElement;
   private readonly levelGroup: HTMLElement;
   private readonly xpFill: HTMLElement;
@@ -96,9 +96,9 @@ export class GameView {
             <span class="bar"><span class="bar-fill bar-hp" data-hp-fill></span></span>
             <span class="hud-num"><span data-hp>10</span>/<span data-max-hp>10</span></span>
           </div>
-          <div class="hud-group" data-armor-group title="Armor">
+          <div class="hud-group" data-shield-group title="Shield">
             <span class="hud-icon" aria-hidden="true">🛡️</span>
-            <span class="hud-num" data-armor>0</span>
+            <span class="hud-num" data-shield>0</span>
           </div>
           <div class="hud-group hud-level" data-level-group title="Level and XP">
             <span class="hud-icon" aria-hidden="true">⭐</span>
@@ -142,8 +142,8 @@ export class GameView {
     this.maxHpEl = root.querySelector<HTMLElement>('[data-max-hp]')!;
     this.hpFill = root.querySelector<HTMLElement>('[data-hp-fill]')!;
     this.hpGroup = root.querySelector<HTMLElement>('[data-hp-group]')!;
-    this.armorEl = root.querySelector<HTMLElement>('[data-armor]')!;
-    this.armorGroup = root.querySelector<HTMLElement>('[data-armor-group]')!;
+    this.shieldEl = root.querySelector<HTMLElement>('[data-shield]')!;
+    this.shieldGroup = root.querySelector<HTMLElement>('[data-shield-group]')!;
     this.levelEl = root.querySelector<HTMLElement>('[data-level]')!;
     this.levelGroup = root.querySelector<HTMLElement>('[data-level-group]')!;
     this.xpFill = root.querySelector<HTMLElement>('[data-xp-fill]')!;
@@ -222,8 +222,8 @@ export class GameView {
     this.hpGroup.classList.toggle('is-low', player.hp <= player.maxHp * 0.3);
     this.hpGroup.setAttribute('aria-label', `Hit points ${player.hp} of ${player.maxHp}`);
 
-    this.armorEl.textContent = String(player.armor);
-    this.armorGroup.setAttribute('aria-label', `Armor ${player.armor}`);
+    this.shieldEl.textContent = String(player.shield);
+    this.shieldGroup.setAttribute('aria-label', `Shield ${player.shield}`);
 
     const needed = xpForNextLevel(player.level);
     this.levelEl.textContent = String(player.level);

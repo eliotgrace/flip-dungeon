@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { LEVEL_UP_MAX_HP, XP_PER_LEVEL } from '../src/config';
-import { calculateDamage, grantXp, isFloorCleared, xpForNextLevel } from '../src/game/progression';
+import { LEVEL_UP_HEAL, LEVEL_UP_MAX_HP, XP_PER_LEVEL } from '../src/config';
+import { grantXp, isFloorCleared, resolveDamage, xpForNextLevel } from '../src/game/progression';
 import type { Player, Tile, TileContent } from '../src/game/types';
 
 function player(overrides: Partial<Player> = {}): Player {
   return {
     hp: 10,
     maxHp: 10,
-    armor: 0,
+    shield: 0,
     level: 1,
     xp: 0,
     gold: 0,
@@ -30,13 +30,13 @@ describe('xpForNextLevel', () => {
 });
 
 describe('grantXp', () => {
-  it('levels up, carries XP over and fully heals', () => {
+  it('levels up, carries XP over and heals 5', () => {
     const result = grantXp(player({ hp: 3, xp: 4 }), 3);
 
     expect(result.player.level).toBe(2);
     expect(result.player.xp).toBe(2);
     expect(result.player.maxHp).toBe(10 + LEVEL_UP_MAX_HP);
-    expect(result.player.hp).toBe(result.player.maxHp);
+    expect(result.player.hp).toBe(3 + LEVEL_UP_HEAL);
     expect(result.levels).toEqual([2]);
   });
 
@@ -61,21 +61,27 @@ describe('grantXp', () => {
     expect(result.levels).toEqual([]);
   });
 
-  it('levels up exactly on the threshold', () => {
-    const result = grantXp(player({ hp: 7, xp: 0 }), 5);
+  it('levels up exactly on the threshold and heals 5', () => {
+    const result = grantXp(player({ hp: 2, xp: 0 }), 5);
 
     expect(result.player.level).toBe(2);
     expect(result.player.xp).toBe(0);
-    expect(result.player.hp).toBe(12);
+    expect(result.player.hp).toBe(2 + LEVEL_UP_HEAL);
   });
 });
 
-describe('calculateDamage', () => {
-  it('subtracts armor and never goes negative', () => {
-    expect(calculateDamage(5, 0)).toBe(5);
-    expect(calculateDamage(5, 2)).toBe(3);
-    expect(calculateDamage(2, 2)).toBe(0);
-    expect(calculateDamage(1, 3)).toBe(0);
+describe('resolveDamage', () => {
+  it('spends shield first and sends only the remainder to HP', () => {
+    expect(resolveDamage(5, 0)).toEqual({ absorbed: 0, damage: 5 });
+    expect(resolveDamage(5, 2)).toEqual({ absorbed: 2, damage: 3 });
+    expect(resolveDamage(2, 2)).toEqual({ absorbed: 2, damage: 0 });
+    expect(resolveDamage(1, 3)).toEqual({ absorbed: 1, damage: 0 });
+    expect(resolveDamage(5, 10)).toEqual({ absorbed: 5, damage: 0 });
+  });
+
+  it('never absorbs more than the blow or a negative shield', () => {
+    expect(resolveDamage(0, 3)).toEqual({ absorbed: 0, damage: 0 });
+    expect(resolveDamage(3, -2)).toEqual({ absorbed: 0, damage: 3 });
   });
 });
 
