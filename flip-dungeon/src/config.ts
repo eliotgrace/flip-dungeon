@@ -49,6 +49,22 @@ export const CLEAR_BONUS_GOLD = 5;
 /** Radius of the safe area revealed by a Scroll of Sight (1 = 3x3, §2.5). */
 export const SCROLL_RADIUS = 1;
 
+/**
+ * Dev-only `?floor=N` shortcut (see src/dev.ts): rough progression for a
+ * player who has already cleared the floors below N. Not part of the game
+ * balance proper, but kept here so the numbers stay in one place.
+ */
+export const DEV_FLOOR_START = {
+  /** One level per this many floors already cleared. */
+  levelEvery: 2,
+  /** +1 armor per this many floors already cleared (capped by armorMax). */
+  armorEvery: 3,
+  /** Gold per floor already cleared. */
+  goldPerFloor: 7,
+  /** +1 scroll per this many floors already cleared. */
+  scrollEvery: 2,
+} as const;
+
 export interface FloorConfig {
   cols: number;
   rows: number;

@@ -121,6 +121,12 @@ export function showGameOver(state: GameState, onRestart: () => void): void {
   }
   dialog.appendChild(stats);
 
+  const seedLine = document.createElement('p');
+  seedLine.className = 'dialog-seed';
+  seedLine.textContent = `Seed #${state.runSeed.toString(36).toUpperCase()}`;
+  seedLine.title = `Run seed ${state.runSeed}`;
+  dialog.appendChild(seedLine);
+
   const actions = createActions();
   const restart = createButton('Play again', true);
   restart.addEventListener('click', () => {

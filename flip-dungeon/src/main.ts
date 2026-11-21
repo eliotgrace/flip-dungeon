@@ -1,5 +1,6 @@
 import './styles.css';
 import { CLEAR_BONUS_GOLD, MONSTERS } from './config';
+import { createDevRun, readDevOptions } from './dev';
 import { createRun, descend, reveal, toggleFlag, useScroll } from './game/actions';
 import { isFloorCleared } from './game/progression';
 import type { GameEvent, GameState } from './game/types';
@@ -97,7 +98,7 @@ class Game {
   private readonly view: GameView;
 
   constructor(root: HTMLElement) {
-    this.state = createRun(randomSeed());
+    this.state = this.newInitialState();
     this.hintShown = !isHintDismissed();
     this.view = new GameView(root, {
       onToggleFlagMode: () => this.toggleFlagMode(),
@@ -122,6 +123,21 @@ class Game {
       flagMode: this.flagMode,
       scrollMode: this.scrollMode,
     });
+  }
+
+  /**
+   * Dev-only URL shortcuts (`?seed=123`, `?floor=5`) are read here and the
+   * branch is compiled out of production builds.
+   */
+  private newInitialState(): GameState {
+    const seed = randomSeed();
+
+    if (import.meta.env.DEV) {
+      const dev = readDevOptions(window.location.search);
+      if (dev) return createDevRun(dev, seed);
+    }
+
+    return createRun(seed);
   }
 
   private hideHint(): void {
@@ -299,7 +315,7 @@ class Game {
   }
 
   private startRun(): void {
-    this.state = createRun(randomSeed());
+    this.state = this.newInitialState();
     this.flagMode = false;
     this.scrollMode = false;
     this.gameOverOpen = false;

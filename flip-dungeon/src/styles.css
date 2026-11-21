@@ -581,6 +581,14 @@ body {
   font-weight: 700;
 }
 
+.dialog p.dialog-seed {
+  margin: -6px 0 14px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  opacity: 0.75;
+}
+
 /* ---------- Motion preferences ---------- */
 
 @media (prefers-reduced-motion: reduce) {
