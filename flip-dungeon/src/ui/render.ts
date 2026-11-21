@@ -303,12 +303,18 @@ export class GameView {
       }
     } else {
       const content = tile.content;
-      classes.push('tile--revealed', `tile--${content.kind}`);
-      if (content.kind === 'monster' && !content.alive) classes.push('tile--defeated');
-      if (content.kind === 'item' && content.collected) classes.push('tile--collected');
+      const collected = content.kind === 'item' && content.collected;
 
-      const showSprite = content.kind !== 'item' || !content.collected;
-      const sprite = showSprite ? spriteFor(content) : null;
+      classes.push('tile--revealed');
+      if (collected) {
+        // A picked-up item leaves an ordinary empty tile behind: no icon or tint.
+        classes.push('tile--empty');
+      } else {
+        classes.push(`tile--${content.kind}`);
+        if (content.kind === 'monster' && !content.alive) classes.push('tile--defeated');
+      }
+
+      const sprite = collected ? null : spriteFor(content);
       button.innerHTML = `${sprite ? `<span class="sprite">${sprite}</span>` : ''}${powerMarkup(tile)}`;
     }
 

@@ -393,20 +393,23 @@ body {
   background: #241317;
 }
 
-/* Defeated: full-size number in the centre, tiny faded monster in the corner. */
+/* Defeated: full-size faded monster behind a readable centred number. */
 .tile--defeated .sprite {
   position: absolute;
-  top: 2px;
-  left: 3px;
-  font-size: 0.42em;
-  opacity: 0.5;
-  filter: grayscale(1) drop-shadow(0 1px 1px rgba(0, 0, 0, 0.4));
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.92em;
+  opacity: 0.28;
+  filter: grayscale(1);
+  pointer-events: none;
 }
 
-/* Collected items leave nothing behind: render exactly like an empty tile. */
-.tile--collected {
-  border-color: var(--revealed-border);
-  background: #171c27;
+.tile--defeated .power {
+  position: relative;
+  z-index: 1;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
 }
 
 .sprite {
@@ -450,12 +453,18 @@ body {
 }
 
 .tile--monster:not(.tile--defeated) .power,
-.tile--item:not(.tile--collected) .power,
+.tile--item .power,
 .tile--stairs .power {
   position: absolute;
-  right: 3px;
-  bottom: 0;
-  font-size: 0.5em;
+  right: 1px;
+  bottom: 1px;
+  z-index: 1;
+  padding: 0 2px;
+  border-radius: 4px;
+  background: rgba(8, 10, 15, 0.72);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  font-size: max(12px, 0.4em);
+  line-height: 1.15;
   opacity: 1;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
 }

@@ -29,8 +29,8 @@
 - Tapping a **flagged** tile does nothing (protects against mis-taps). The player must unflag first.
 - **First reveal of each floor is always safe:** the board is generated *after* the first tap, guaranteeing that the tapped tile is `empty` and none of its 8 neighbours contain a monster (so it has adjacent power 0 and cascades).
 - **Cascade (flood fill):** if a revealed tile is `empty` with adjacent power `0`, automatically reveal all its unflagged hidden neighbours, recursively continuing through further `empty`/`0` tiles. Cascades can reveal items and stairs (they are revealed, not collected). Cascades never reveal monsters (guaranteed by the 0 rule).
-- Revealed deduction numbers are full-size and colour-coded in the centre (blank when 0), except on uncollected items, live monsters and stairs, which keep their icon centred and show the number in a readable, high-contrast corner.
-- A collected item tile renders exactly like an empty tile (no icon or tint). A defeated monster swaps the layout: the number is full-size and centred, with a small faded monster emoji in a corner.
+- Revealed deduction numbers are full-size and colour-coded in the centre (blank when 0), except on uncollected items, live monsters and stairs, which keep their icon centred and show the number as a larger, high-contrast corner badge (about 40% of the main number size, minimum 12px).
+- A collected item tile renders exactly like an empty tile (no icon or tint). On a defeated monster the monster emoji sits full-size and faded (greyscale, ~28% opacity) behind the number, which stays full-size, colour-coded and centred (hidden when 0).
 - Accessibility labels include the deduction number, e.g. "Empty, 4 nearby power" or "Defeated bat, 10 nearby power".
 
 ### 2.3 Monsters & combat
@@ -164,7 +164,7 @@ Use a **seeded PRNG** (e.g. mulberry32) so runs are reproducible from a seed. St
 - Flip animation when revealing (CSS 3D rotate or scale, ≤150 ms; cascades staggered slightly).
 - Screen/tile shake and red flash when damaged; green flash on heal; gold sparkle on level up.
 - Number colours like classic Minesweeper (1 blue, 2 green, 3 red, 4 navy, 5 maroon, 6+ teal/black). Ensure good contrast.
-- **Tile layout:** deduction numbers are full-size and colour-coded in the centre. Uncollected items, live monsters and stairs keep the icon centred with a larger, high-contrast number in the corner; defeated monsters swap this (centred number, small faded emoji in a corner), and collected items render like empty tiles with no icon or tint.
+- **Tile layout:** deduction numbers are full-size and colour-coded in the centre. Uncollected items, live monsters and stairs keep the icon centred with a larger, high-contrast corner badge (about 40% of the main number size, minimum 12px); defeated monsters show a full-size faded emoji (greyscale, ~28% opacity) behind the centred number, and collected items render like empty tiles with no icon or tint.
 - Respect `prefers-reduced-motion` (disable shakes/flips).
 
 ### Art
