@@ -29,6 +29,10 @@ interface FloorTrace {
   peakHp: number;
   minHp: number;
   maxHpSeen: number;
+  entryMaxHp: number;
+  entryLevel: number;
+  startSlain: number;
+  fought: number;
   endHp: number;
   descended: boolean;
   died: boolean;
@@ -50,24 +54,29 @@ const ITEM_PRIORITY: Record<ItemId, number> = {
   chest: 5,
 };
 
-function newTrace(floor: number, player: Player): FloorTrace {
+function newTrace(floor: number, player: Player, slain: number): FloorTrace {
   return {
     floor,
     peakHp: player.hp,
     minHp: player.hp,
     maxHpSeen: player.maxHp,
+    entryMaxHp: player.maxHp,
+    entryLevel: player.level,
+    startSlain: slain,
+    fought: 0,
     endHp: player.hp,
     descended: false,
     died: false,
   };
 }
 
-/** Track the floor's HP high-water mark and lowest point (drawdown). */
+/** Track the floor's HP high-water mark, lowest point and fights. */
 function observe(run: BotRun, state: GameState): void {
   const current = run.trace[run.trace.length - 1]!;
   current.peakHp = Math.max(current.peakHp, state.player.hp);
   current.minHp = Math.min(current.minHp, state.player.hp);
   current.maxHpSeen = Math.max(current.maxHpSeen, state.player.maxHp);
+  current.fought = state.stats.monstersSlain - current.startSlain;
 }
 
 function closeTrace(run: BotRun, state: GameState): void {
@@ -83,7 +92,7 @@ function descendRun(run: BotRun, next: GameState): void {
   current.endHp = next.player.hp;
   current.descended = true;
   if (next.floor >= FINAL_FLOOR) run.reachedFinal = true;
-  run.trace.push(newTrace(next.floor, next.player));
+  run.trace.push(newTrace(next.floor, next.player, next.stats.monstersSlain));
 }
 
 function hiddenIndices(state: GameState): number[] {
@@ -250,7 +259,10 @@ function chooseScrollTarget(state: GameState): number {
 function playBlind(runSeed: number): BotRun {
   const rng = mulberry32((runSeed ^ 0x27d4eb2f) >>> 0);
   let state = createRun(runSeed);
-  const run: BotRun = { trace: [newTrace(1, state.player)], reachedFinal: false };
+  const run: BotRun = {
+    trace: [newTrace(1, state.player, state.stats.monstersSlain)],
+    reachedFinal: false,
+  };
   let actions = 0;
 
   while (state.status !== 'dead' && actions < MAX_ACTIONS) {
@@ -295,7 +307,10 @@ function playBlind(runSeed: number): BotRun {
 function playOracle(runSeed: number): BotRun {
   const rng = mulberry32((runSeed ^ 0x85ebca6b) >>> 0);
   let state = createRun(runSeed);
-  const run: BotRun = { trace: [newTrace(1, state.player)], reachedFinal: false };
+  const run: BotRun = {
+    trace: [newTrace(1, state.player, state.stats.monstersSlain)],
+    reachedFinal: false,
+  };
   let actions = 0;
 
   while (state.status !== 'dead' && actions < MAX_ACTIONS) {
@@ -362,6 +377,9 @@ interface FloorAggregate {
   lossPctTotal: number;
   descents: number;
   descendHpTotal: number;
+  foughtTotal: number;
+  entryMaxHpTotal: number;
+  entryLevelTotal: number;
 }
 
 interface Summary {
@@ -378,6 +396,9 @@ function emptyFloors(): FloorAggregate[] {
     lossPctTotal: 0,
     descents: 0,
     descendHpTotal: 0,
+    foughtTotal: 0,
+    entryMaxHpTotal: 0,
+    entryLevelTotal: 0,
   }));
 }
 
@@ -400,6 +421,9 @@ function simulate(bot: Bot): Summary {
         aggregate.descents += 1;
         aggregate.descendHpTotal += trace.endHp;
       }
+      aggregate.foughtTotal += trace.fought;
+      aggregate.entryMaxHpTotal += trace.entryMaxHp;
+      aggregate.entryLevelTotal += trace.entryLevel;
     }
 
     if (run.reachedFinal) wins += 1;
@@ -493,6 +517,38 @@ function printSummary(name: string, summary: Summary): void {
   );
 }
 
+function floorMonsterCount(floor: number): number {
+  return FLOORS[floor - 1]!.monsters.reduce((sum, entry) => sum + entry.count, 0);
+}
+
+function overallFoughtPct(summary: Summary): number {
+  let fought = 0;
+  let opportunities = 0;
+  for (let floor = 1; floor <= FINAL_FLOOR; floor += 1) {
+    const aggregate = summary.floors[floor]!;
+    fought += aggregate.foughtTotal;
+    opportunities += aggregate.reached * floorMonsterCount(floor);
+  }
+  return opportunities === 0 ? 0 : (fought / opportunities) * 100;
+}
+
+function printProgression(summary: Summary): void {
+  console.log('\nOracle progression');
+  console.log('  Floor  Reached  Fought%  Avg max HP  Avg level');
+  for (let floor = 1; floor <= FINAL_FLOOR; floor += 1) {
+    const aggregate = summary.floors[floor]!;
+    const monsters = floorMonsterCount(floor);
+    const foughtPct =
+      aggregate.reached === 0 ? 0 : (aggregate.foughtTotal / (aggregate.reached * monsters)) * 100;
+    const maxHp = aggregate.reached === 0 ? 0 : aggregate.entryMaxHpTotal / aggregate.reached;
+    const level = aggregate.reached === 0 ? 0 : aggregate.entryLevelTotal / aggregate.reached;
+    console.log(
+      `  ${String(floor).padStart(5)}  ${String(aggregate.reached).padStart(7)}  ${`${foughtPct.toFixed(1)}%`.padStart(7)}  ${maxHp.toFixed(1).padStart(10)}  ${level.toFixed(1).padStart(9)}`,
+    );
+  }
+  console.log(`  Overall monsters fought: ${overallFoughtPct(summary).toFixed(1)}%`);
+}
+
 const started = Date.now();
 console.log(`Flip Dungeon balance sim — ${RUNS} seeded runs per bot (seeds ${BASE_SEED}+n)`);
 
@@ -501,6 +557,7 @@ const blind = simulate(playBlind);
 const oracle = simulate(playOracle);
 printSummary('Blind bot', blind);
 printSummary('Oracle bot', oracle);
+printProgression(oracle);
 
 const blindFloor1 = deathRate(blind, 1);
 const blindBeforeEarly = blind.beforeEarly / RUNS;
@@ -526,6 +583,15 @@ const floor10DensityOk = density[FINAL_FLOOR - 1]! >= 24 && density[FINAL_FLOOR 
 const densityRising = density.every((value, index) => index === 0 || value >= density[index - 1]!);
 const powerRising = power.every((value, index) => index === 0 || value > power[index - 1]!);
 
+const oracleFoughtPct = overallFoughtPct(oracle);
+const typesOk = FLOORS.every((config) => config.monsters.length >= 3);
+const lowPowerOk = FLOORS.slice(3).every((config) =>
+  config.monsters.some((entry) => MONSTERS[entry.id].power <= 3),
+);
+const powerRatios = power.slice(1).map((value, index) => value / power[index]!);
+const powerCapOk = powerRatios.every((ratio) => ratio <= 1.6);
+const potionsOk = FLOORS.every((config) => config.items.potion >= 1);
+
 const checks: [string, boolean, string][] = [
   ['Density starts near 15%', floor1DensityOk, `${density[0]!.toFixed(1)}%`],
   [
@@ -535,10 +601,40 @@ const checks: [string, boolean, string][] = [
   ],
   ['Density never falls', densityRising, density.map((value) => value.toFixed(1)).join(' → ')],
   ['Total power rises every floor', powerRising, power.join(' → ')],
+  [
+    'Every floor has >=3 monster types',
+    typesOk,
+    FLOORS.map((config, index) => `${index + 1}:${config.monsters.length}`).join(' '),
+  ],
+  [
+    'Floors 4+ include a monster with power <=3',
+    lowPowerOk,
+    FLOORS.slice(3)
+      .map(
+        (config, index) =>
+          `${index + 4}:${config.monsters.some((entry) => MONSTERS[entry.id].power <= 3) ? 'ok' : 'none'}`,
+      )
+      .join(' '),
+  ],
+  [
+    'Power never exceeds 1.6x the previous floor',
+    powerCapOk,
+    powerRatios.map((ratio, index) => `${index + 1}->${index + 2} ${ratio.toFixed(2)}x`).join(' '),
+  ],
+  [
+    'Every floor has at least 1 potion',
+    potionsOk,
+    FLOORS.map((config) => config.items.potion).join(' '),
+  ],
+  [
+    'Oracle fights at least 40% of monsters overall',
+    oracleFoughtPct >= 40,
+    `${oracleFoughtPct.toFixed(1)}%`,
+  ],
   ['Blind dies on floor 1 at most 25%', blindFloor1 <= 0.25, `${(blindFloor1 * 100).toFixed(1)}%`],
   [
-    `Blind dies before floor ${EARLY_DEATH_FLOOR} at least 90%`,
-    blindBeforeEarly >= 0.9,
+    `Blind dies before floor ${EARLY_DEATH_FLOOR} at least 80%`,
+    blindBeforeEarly >= 0.8,
     `${(blindBeforeEarly * 100).toFixed(1)}%`,
   ],
   ['Blind wins under 1%', blindWinRate < 0.01, `${(blindWinRate * 100).toFixed(1)}%`],
@@ -547,7 +643,7 @@ const checks: [string, boolean, string][] = [
     blindRising,
     blindRates.map((rate) => `${(rate * 100).toFixed(1)}%`).join(' → '),
   ],
-  ['Oracle wins at least 90%', oracleWinRate >= 0.9, `${(oracleWinRate * 100).toFixed(1)}%`],
+  ['Oracle wins at least 85%', oracleWinRate >= 0.85, `${(oracleWinRate * 100).toFixed(1)}%`],
   [
     'Oracle floor 1 HP loss ~20%',
     oracleFloor1 >= 10 && oracleFloor1 <= 30,

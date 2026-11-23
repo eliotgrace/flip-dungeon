@@ -358,9 +358,9 @@ describe('collecting items', () => {
     expect(after.tiles[index]!.content).toMatchObject({ kind: 'item', collected: true });
   });
 
-  it('heals 3 with a potion but caps at max HP', () => {
+  it('heals a flat amount with a potion but caps at max HP', () => {
     const { after } = collectAt(itemTile('potion'), { hp: 5, maxHp: 10 });
-    expect(after.player.hp).toBe(8);
+    expect(after.player.hp).toBe(5 + ITEM_RULES.potionHeal);
 
     const capped = collectAt(itemTile('potion'), { hp: 9, maxHp: 10 });
     expect(capped.after.player.hp).toBe(10);

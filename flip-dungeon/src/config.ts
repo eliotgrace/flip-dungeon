@@ -34,7 +34,7 @@ export type LootItemId = Exclude<ItemId, 'chest'>;
 export const ITEM_RULES = {
   goldMin: 1,
   goldMax: 3,
-  potionHeal: 3,
+  potionHeal: 4,
   shieldPerItem: 3,
   shieldMax: 6,
   shieldOverflowGold: 3,
@@ -45,7 +45,7 @@ export const ITEM_RULES = {
 /** Progress & floor-clear balance (§2.7, §2.6). */
 export const XP_PER_LEVEL = 5;
 export const LEVEL_UP_MAX_HP = 2;
-export const LEVEL_UP_HEAL = 2;
+export const LEVEL_UP_HEAL = 4;
 export const CLEAR_BONUS_GOLD = 5;
 
 /** Radius of the safe area revealed by a Scroll of Sight (1 = 3x3, §2.5). */
@@ -83,13 +83,28 @@ const loot = (
   heart: number,
 ): Record<LootItemId, number> => ({ gold, potion, shield, scroll, heart });
 
-/** Floor table from §4.2 of the design plan. Floor 1 is index 0. */
+/** Hand-designed floor table from §4.2 of the design plan. Floor 1 is index 0. */
 export const FLOORS: FloorConfig[] = [
   {
     cols: 6,
     rows: 8,
-    monsters: [{ id: 'rat', count: 7 }],
-    items: loot(4, 2, 0, 1, 0),
+    monsters: [
+      { id: 'rat', count: 5 },
+      { id: 'bat', count: 1 },
+      { id: 'skeleton', count: 1 },
+    ],
+    items: loot(4, 1, 0, 1, 0),
+    stairs: true,
+  },
+  {
+    cols: 6,
+    rows: 8,
+    monsters: [
+      { id: 'rat', count: 5 },
+      { id: 'bat', count: 3 },
+      { id: 'skeleton', count: 1 },
+    ],
+    items: loot(4, 1, 1, 0, 0),
     stairs: true,
   },
   {
@@ -97,83 +112,100 @@ export const FLOORS: FloorConfig[] = [
     rows: 8,
     monsters: [
       { id: 'rat', count: 3 },
-      { id: 'bat', count: 3 },
+      { id: 'bat', count: 2 },
       { id: 'skeleton', count: 2 },
+      { id: 'goblin', count: 2 },
     ],
-    items: loot(4, 0, 1, 0, 0),
+    items: loot(5, 1, 0, 1, 1),
     stairs: true,
   },
   {
-    cols: 6,
-    rows: 8,
+    cols: 7,
+    rows: 9,
     monsters: [
       { id: 'rat', count: 2 },
-      { id: 'bat', count: 3 },
+      { id: 'bat', count: 4 },
       { id: 'skeleton', count: 3 },
-      { id: 'goblin', count: 1 },
+      { id: 'goblin', count: 2 },
+      { id: 'ghost', count: 1 },
     ],
-    items: loot(5, 0, 0, 1, 1),
+    items: loot(5, 2, 1, 0, 0),
     stairs: true,
   },
   {
     cols: 7,
     rows: 9,
     monsters: [
-      { id: 'ghost', count: 1 },
-      { id: 'ogre', count: 14 },
+      { id: 'bat', count: 4 },
+      { id: 'skeleton', count: 4 },
+      { id: 'goblin', count: 3 },
+      { id: 'ghost', count: 2 },
     ],
-    items: loot(5, 0, 1, 0, 0),
-    stairs: true,
-  },
-  {
-    cols: 7,
-    rows: 9,
-    monsters: [{ id: 'ogre', count: 15 }],
-    items: loot(6, 1, 0, 1, 1),
+    items: loot(6, 2, 0, 1, 1),
     stairs: true,
   },
   {
     cols: 7,
     rows: 9,
     monsters: [
-      { id: 'ghost', count: 1 },
-      { id: 'ogre', count: 15 },
+      { id: 'bat', count: 3 },
+      { id: 'skeleton', count: 4 },
+      { id: 'goblin', count: 4 },
+      { id: 'ghost', count: 2 },
+      { id: 'ogre', count: 1 },
     ],
-    items: loot(6, 0, 1, 0, 0),
+    items: loot(6, 2, 1, 0, 0),
     stairs: true,
   },
   {
     cols: 7,
     rows: 9,
-    monsters: [{ id: 'ogre', count: 16 }],
-    items: loot(6, 0, 0, 1, 1),
+    monsters: [
+      { id: 'bat', count: 3 },
+      { id: 'skeleton', count: 4 },
+      { id: 'goblin', count: 4 },
+      { id: 'ghost', count: 3 },
+      { id: 'ogre', count: 1 },
+    ],
+    items: loot(6, 2, 0, 1, 1),
     stairs: true,
   },
   {
     cols: 7,
     rows: 10,
     monsters: [
-      { id: 'ghost', count: 1 },
-      { id: 'ogre', count: 17 },
+      { id: 'bat', count: 3 },
+      { id: 'skeleton', count: 4 },
+      { id: 'goblin', count: 4 },
+      { id: 'ghost', count: 4 },
+      { id: 'ogre', count: 2 },
     ],
-    items: loot(7, 5, 1, 0, 0),
-    stairs: true,
-  },
-  {
-    cols: 7,
-    rows: 10,
-    monsters: [{ id: 'ogre', count: 18 }],
-    items: loot(7, 5, 0, 1, 1),
+    items: loot(7, 2, 1, 0, 0),
     stairs: true,
   },
   {
     cols: 7,
     rows: 10,
     monsters: [
-      { id: 'ogre', count: 17 },
+      { id: 'skeleton', count: 4 },
+      { id: 'goblin', count: 5 },
+      { id: 'ghost', count: 5 },
+      { id: 'ogre', count: 3 },
+    ],
+    items: loot(7, 3, 0, 1, 1),
+    stairs: true,
+  },
+  {
+    cols: 7,
+    rows: 10,
+    monsters: [
+      { id: 'skeleton', count: 4 },
+      { id: 'goblin', count: 4 },
+      { id: 'ghost', count: 4 },
+      { id: 'ogre', count: 5 },
       { id: 'dragon', count: 1 },
     ],
-    items: loot(8, 6, 0, 1, 0),
+    items: loot(8, 3, 0, 1, 0),
     stairs: false,
   },
 ];
