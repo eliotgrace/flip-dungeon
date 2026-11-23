@@ -1,4 +1,5 @@
 import type { MonsterId, TileMark } from '../game/types';
+import { createOpenGuard, guardGhostClicks } from './clickGuard';
 
 export interface MarkPickerMonster {
   monster: MonsterId;
@@ -70,6 +71,9 @@ export function openMarkPicker(options: MarkPickerOptions): void {
   addOption(null, '<span class="mark-option-emoji">✕</span>', 'Clear mark');
 
   picker.appendChild(grid);
+  const guard = createOpenGuard();
+  guardGhostClicks(backdrop, guard);
+  guardGhostClicks(picker, guard);
   document.body.append(backdrop, picker);
 
   // Measure after mounting, then clamp to the viewport around the tile.

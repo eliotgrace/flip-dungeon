@@ -15,6 +15,7 @@ import {
 } from '../game/progression';
 import type { Difficulty, GameState, RunStats, ShopOfferId } from '../game/types';
 import type { BestResult } from '../storage';
+import { guardGhostClicks } from './clickGuard';
 import { ITEM_SPRITES } from './sprites';
 
 export interface ConfirmOptions {
@@ -33,6 +34,9 @@ export interface EndScreenOptions {
 function createOverlay(): HTMLDivElement {
   const overlay = document.createElement('div');
   overlay.className = 'overlay';
+  // A mobile tap that opened this overlay can emit a compatibility click on
+  // its backdrop; let the overlay settle before accepting interaction.
+  guardGhostClicks(overlay);
   document.body.appendChild(overlay);
   return overlay;
 }

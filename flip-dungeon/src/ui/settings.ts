@@ -1,3 +1,5 @@
+import { guardGhostClicks } from './clickGuard';
+
 export interface SettingsOptions {
   assist: boolean;
   onToggleAssist: (enabled: boolean) => void;
@@ -34,6 +36,7 @@ export function openSettings(options: SettingsOptions): void {
   `;
 
   overlay.appendChild(dialog);
+  guardGhostClicks(overlay);
   document.body.appendChild(overlay);
 
   const close = (): void => {

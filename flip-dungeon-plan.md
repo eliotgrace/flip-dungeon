@@ -262,6 +262,7 @@ flip-dungeon/
 │  ├─ ui/
 │  │  ├─ render.ts    # board + HUD rendering
 │  │  ├─ input.ts     # tap / long-press / right-click / keyboard
+│  │  ├─ clickGuard.ts # 400ms mobile ghost-click guard for overlays
 │  │  ├─ screens.ts   # title, shop, game over, victory
 │  │  ├─ settings.ts  # ⚙️ settings menu (assist, new run, quit)
 │  │  ├─ effects.ts   # animations from events
@@ -355,6 +356,7 @@ type GameEvent =
 - Respect safe areas: `padding: env(safe-area-inset-*)`.
 - Prevent unwanted gestures on the game screen: `touch-action: manipulation` (no double-tap zoom), `overscroll-behavior: none` (no pull-to-refresh), `user-select: none` and `-webkit-touch-callout: none` on tiles (no long-press callout/selection).
 - Use **Pointer Events** (`pointerdown`/`pointerup`) for unified mouse/touch input. A long-press must cancel if the pointer moves more than ~10 px, and must not also trigger a reveal.
+- **Ghost-click guard:** mobile browsers emit a compatibility `click` after a tap's `pointerup`. Any overlay opened by that tap (descend/New Run confirms, shop/summary, Game Over, Victory, settings, mark picker) swallows `click`/`pointerdown` for **400 ms** after opening, so the follow-up click cannot dismiss it or press its buttons. Keyboard-generated clicks (`detail === 0`) are allowed immediately. All screen overlays share the guard in `ui/clickGuard.ts`; How to Play is inline text, not an overlay.
 - Desktop: right-click opens the mark picker; `contextmenu` is prevented app-wide while a run is mounted (picker and HUD included), and only the left-button click applies an option. Optional keyboard support: arrow keys move a focus cursor, Space/Enter reveals, number keys mark the hovered/focused tile with the matching power, F marks unknown, 0/Backspace clears, S uses a scroll.
 - Desktop layout: centre the game in a max-width column (~520 px). It may grow tiles larger on big screens, up to a sensible cap.
 - Works in landscape on phones (the board may shrink, and the HUD can move to the side), but portrait is the primary layout.
@@ -424,6 +426,7 @@ type GameEvent =
 - [ ] Victory: the Dragon leaves a chest, opening it shows the Victory screen with run stats; title/settings/new-run/quit flows work.
 - [ ] Difficulty picker: Easy/Normal start unlocked; Hard/Hell show 🔒 and the correct “Win on … to unlock” hint; the chain persists, per-mode bests are correct, and `?unlockAll=1` unlocks all in dev.
 - [ ] Difficulty in play: starting HP/level-up heal/Dragon power/potions/scroll cap/shop schedule match §4.4; a no-shop floor shows summary + Continue; a scroll at the cap converts to +2 gold and the shop scroll offer is disabled.
+- [ ] Mobile ghost clicks: tapping revealed stairs opens the descend confirmation and it stays open; the same holds for mark picker, settings, New Run, shop/summary, Game Over and Victory.
 - [ ] Use Chrome DevTools device emulation during development, but always confirm on a **real phone** too (run `npm run dev -- --host` and open the LAN URL on the phone).
 
 ---
