@@ -10,7 +10,8 @@ import {
 } from './config';
 import { createDevRun, readDevOptions } from './dev';
 import { buy, createRun, descend, leaveShop, reveal, setMark, useScroll } from './game/actions';
-import { isFloorCleared } from './game/progression';
+import { currentMonsterPower, hydraHeadsAlive } from './game/board';
+import { dragonIsAwake, isFloorCleared } from './game/progression';
 import type { Difficulty, GameEvent, GameState, TileMark } from './game/types';
 import {
   clearRun,
@@ -71,7 +72,9 @@ function describeCollected(before: GameState, after: GameState, event: Collected
     case 'heart':
       return `${ITEM_SPRITES.heart} +${after.player.maxHp - before.player.maxHp} max HP.`;
     case 'chest':
-      return "🎁 You claim the Dragon's treasure!";
+      return after.difficulty === 'hell'
+        ? "🎁 You claim the Hydra's treasure!"
+        : "🎁 You claim the Dragon's treasure!";
   }
 }
 
@@ -82,10 +85,33 @@ function describeResult(before: GameState, after: GameState, events: GameEvent[]
   }
 
   if (events.some((event) => event.type === 'won')) {
-    return "You claim the Dragon's treasure!";
+    return after.difficulty === 'hell'
+      ? "You claim the Hydra's treasure!"
+      : "You claim the Dragon's treasure!";
   }
 
   const fought = events.find((event) => event.type === 'fought');
+  if (fought?.type === 'fought' && fought.bossDamage !== undefined) {
+    const name = MONSTERS[fought.monster].name;
+    if (fought.killed) {
+      const base = `💥 You strike the ${name} for ${fought.bossDamage} — it falls! +${fought.xp} XP.`;
+      if (events.some((event) => event.type === 'chestAppeared')) {
+        return `${base} A treasure chest appears!`;
+      }
+      return base;
+    }
+
+    let hit = '';
+    if (fought.absorbed > 0 && fought.damage > 0) {
+      hit = ` It shatters ${fought.absorbed} shield and hits you for ${fought.damage}.`;
+    } else if (fought.absorbed > 0) {
+      hit = ` Your shield absorbs ${fought.absorbed}.`;
+    } else if (fought.damage > 0) {
+      hit = ` It hits you for ${fought.damage}.`;
+    }
+    return `You strike the ${name} for ${fought.bossDamage}.${hit} ${name} HP ${fought.bossHp}/${fought.bossMaxHp}.`;
+  }
+
   if (fought?.type === 'fought') {
     const name = MONSTERS[fought.monster].name;
     let hit: string;
@@ -98,12 +124,36 @@ function describeResult(before: GameState, after: GameState, events: GameEvent[]
     } else {
       hit = `${name} can't hurt you`;
     }
-    const base = `${MONSTER_SPRITES[fought.monster]} ${hit} — slain! +${fought.xp} XP.`;
+    const base =
+      `${MONSTER_SPRITES[fought.monster]} ${hit} — slain!` +
+      (fought.xp > 0 ? ` +${fought.xp} XP.` : '');
+
+    if (fought.monster === 'hydraHead') {
+      const enraged = events.find((event) => event.type === 'hydraEnraged');
+      if (enraged?.type === 'hydraEnraged') {
+        return `${base} The remaining heads enrage (now power ${enraged.power}).`;
+      }
+      if (events.some((event) => event.type === 'hydraHeadsCleared')) {
+        return `${base} The Hydra's body is exposed!`;
+      }
+    }
+
     if (events.some((event) => event.type === 'chestAppeared')) {
-      return `${base} The Dragon falls — a treasure chest appears!`;
+      return `${base} The ${name} falls — a treasure chest appears!`;
     }
     const levelled = events.some((event) => event.type === 'levelUp');
     return levelled ? `${base} Level up!` : base;
+  }
+
+  const awake = events.find((event) => event.type === 'awakeDamage');
+  if (awake?.type === 'awakeDamage') {
+    if (awake.absorbed > 0 && awake.damage > 0) {
+      return `The Dragon is awake 🔥 your shield takes ${awake.absorbed}, you take ${awake.damage} HP.`;
+    }
+    if (awake.absorbed > 0) {
+      return `The Dragon is awake 🔥 your shield takes ${awake.absorbed}.`;
+    }
+    return `The Dragon is awake 🔥 −${awake.damage} HP.`;
   }
 
   const collected = events.find((event) => event.type === 'collected');
@@ -128,6 +178,17 @@ function describeResult(before: GameState, after: GameState, events: GameEvent[]
       case 'empty':
         return revealed.indices.length > 1 ? `Cleared ${revealed.indices.length} tiles.` : '';
       case 'monster':
+        if (tile.content.monster === 'dragon' && tile.content.bossMaxHp !== undefined) {
+          return dragonIsAwake(after)
+            ? 'The Dragon is awake 🔥 Every other tile reveal costs 1 HP.'
+            : 'The Dragon rises — tap it to attack. Its boss HP is shown above.';
+        }
+        if (tile.content.monster === 'hydraBody') {
+          return 'The Hydra body. Its heads protect it — slay all four heads.';
+        }
+        if (tile.content.monster === 'hydraHead') {
+          return 'A Hydra head! It counts toward nearby numbers.';
+        }
         return '';
     }
   }
@@ -382,13 +443,40 @@ class Game {
 
     const fought = events.find((event) => event.type === 'fought');
     if (fought?.type === 'fought') {
-      sound.play('hit');
+      if (fought.bossDamage !== undefined) {
+        sound.play('bossHit');
+        this.view?.playBossHit();
+      } else {
+        sound.play('hit');
+        if (fought.damage > 0) this.view?.playDamage();
+      }
       if (fought.damage > 0) {
-        this.view?.playDamage();
         this.view?.showFloatingText(`−${fought.damage} ❤️`, 'hp', 'negative');
       }
       if (fought.absorbed > 0) {
         this.view?.showFloatingText(`−${fought.absorbed} 🛡️`, 'shield', 'negative');
+      }
+    }
+
+    const enraged = events.find((event) => event.type === 'hydraEnraged');
+    if (enraged?.type === 'hydraEnraged') {
+      sound.play('enrage');
+      this.view?.playHydraEnrage();
+      this.view?.showFloatingText(`Heads ${enraged.power}`, 'level', 'level');
+    }
+
+    if (events.some((event) => event.type === 'hydraHeadsCleared')) {
+      sound.play('enrage');
+      this.view?.playHydraEnrage();
+    }
+
+    const awake = events.find((event) => event.type === 'awakeDamage');
+    if (awake?.type === 'awakeDamage') {
+      if (awake.damage > 0) {
+        this.view?.showFloatingText(`−${awake.damage} ❤️`, 'hp', 'negative');
+      }
+      if (awake.absorbed > 0) {
+        this.view?.showFloatingText(`−${awake.absorbed} 🛡️`, 'shield', 'negative');
       }
     }
 
@@ -438,8 +526,13 @@ class Game {
     }
 
     if (events.some((event) => event.type === 'chestAppeared')) {
-      sound.play('dragon');
-      this.view?.playVictoryMoment('dragon');
+      if (fought?.type === 'fought' && fought.monster === 'hydraBody') {
+        sound.play('hydraDeath');
+        this.view?.playVictoryMoment('hydra');
+      } else {
+        sound.play('dragon');
+        this.view?.playVictoryMoment('dragon');
+      }
     }
 
     if (events.some((event) => event.type === 'won')) {
@@ -475,6 +568,12 @@ class Game {
       !hasShopLater(this.state.difficulty, this.state.floor)
     ) {
       this.view?.setMessage('Scroll cap reached — no shop left to spend gold on.');
+    } else if (
+      tile.content.kind === 'monster' &&
+      tile.content.monster === 'hydraBody' &&
+      hydraHeadsAlive(this.state.tiles) > 0
+    ) {
+      this.view?.setMessage('Its heads protect it.');
     } else if (tile.revealed) {
       this.view?.setMessage('');
     }
@@ -512,7 +611,7 @@ class Game {
       )
       .map((monster) => ({
         monster,
-        power: monsterPower(monster, this.state.difficulty),
+        power: currentMonsterPower(this.state.tiles, monster, this.state.difficulty),
         sprite: MONSTER_SPRITES[monster],
         name: MONSTERS[monster].name,
       }));
@@ -539,7 +638,8 @@ class Game {
       this.view?.setMessage('Marked as unknown.');
     } else {
       const definition = MONSTERS[mark];
-      this.view?.setMessage(`Marked as ${definition.name} (power ${definition.power}).`);
+      const power = currentMonsterPower(this.state.tiles, mark, this.state.difficulty);
+      this.view?.setMessage(`Marked as ${definition.name} (power ${power}).`);
     }
   }
 

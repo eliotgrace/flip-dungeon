@@ -1,7 +1,7 @@
 import type { Difficulty, ItemId, MonsterId, Player } from './game/types';
 
 /** Bump when the persisted shape changes; older saves are discarded. */
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 export const PLAYER_START: Readonly<Player> = {
   hp: 10,
@@ -32,6 +32,12 @@ export interface DifficultyPreset {
   levelUpHeal: number;
   startingHp: number;
   dragonPower: number;
+  /** Dragon boss HP; 0 keeps the Easy single-hit Dragon. */
+  dragonBossHp: number;
+  /** Hydra body boss HP (Hell only). */
+  hydraBossHp: number;
+  hydraHeadPower: number;
+  hydraBodyPower: number;
 }
 
 /** Difficulty presets, applied as modifiers on top of the base floor table (§4.4). */
@@ -50,6 +56,10 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyPreset> = {
     levelUpHeal: 4,
     startingHp: 10,
     dragonPower: 12,
+    dragonBossHp: 0,
+    hydraBossHp: 0,
+    hydraHeadPower: 0,
+    hydraBodyPower: 0,
   },
   normal: {
     id: 'normal',
@@ -64,7 +74,11 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyPreset> = {
     extraMonsters: 'weakest-early',
     levelUpHeal: 4,
     startingHp: 10,
-    dragonPower: 15,
+    dragonPower: 6,
+    dragonBossHp: 20,
+    hydraBossHp: 0,
+    hydraHeadPower: 0,
+    hydraBodyPower: 0,
   },
   hard: {
     id: 'hard',
@@ -79,7 +93,11 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyPreset> = {
     extraMonsters: 'percent-15',
     levelUpHeal: 4,
     startingHp: 8,
-    dragonPower: 15,
+    dragonPower: 3,
+    dragonBossHp: 25,
+    hydraBossHp: 0,
+    hydraHeadPower: 0,
+    hydraBodyPower: 0,
   },
   hell: {
     id: 'hell',
@@ -95,6 +113,10 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyPreset> = {
     levelUpHeal: 2,
     startingHp: 8,
     dragonPower: 25,
+    dragonBossHp: 0,
+    hydraBossHp: 14,
+    hydraHeadPower: 0,
+    hydraBodyPower: 2,
   },
 };
 
@@ -114,7 +136,23 @@ export function levelUpHeal(difficulty: Difficulty): number {
 }
 
 export function monsterPower(monster: MonsterId, difficulty: Difficulty): number {
-  return monster === 'dragon' ? DIFFICULTIES[difficulty].dragonPower : MONSTERS[monster].power;
+  if (monster === 'dragon') return DIFFICULTIES[difficulty].dragonPower;
+  if (monster === 'hydraHead') return DIFFICULTIES[difficulty].hydraHeadPower;
+  if (monster === 'hydraBody') return DIFFICULTIES[difficulty].hydraBodyPower;
+  return MONSTERS[monster].power;
+}
+
+/** Boss HP for a monster on a difficulty, or undefined for a one-hit monster. */
+export function bossHpFor(monster: MonsterId, difficulty: Difficulty): number | undefined {
+  if (monster === 'dragon') {
+    const hp = DIFFICULTIES[difficulty].dragonBossHp;
+    return hp > 0 ? hp : undefined;
+  }
+  if (monster === 'hydraBody') {
+    const hp = DIFFICULTIES[difficulty].hydraBossHp;
+    return hp > 0 ? hp : undefined;
+  }
+  return undefined;
 }
 
 export function scrollCarryCap(difficulty: Difficulty): number {
@@ -147,7 +185,12 @@ export const MONSTERS: Record<MonsterId, MonsterDefinition> = {
   ghost: { name: 'Ghost', power: 5 },
   ogre: { name: 'Ogre', power: 6 },
   dragon: { name: 'Dragon', power: 9 },
+  hydraHead: { name: 'Hydra Head', power: 0 },
+  hydraBody: { name: 'Hydra Body', power: 2 },
 };
+
+/** The Hydra has one body and this many heads (Hell only). */
+export const HYDRA_HEAD_COUNT = 4;
 
 /** Loot that can be placed on a floor. The chest is spawned on floor 10, not generated. */
 export type LootItemId = Exclude<ItemId, 'chest'>;
@@ -173,6 +216,8 @@ export const SHOP = {
   maxHpAmount: 3,
   maxHpHeal: 3,
   maxHpPrice: 10,
+  /** Each Max HP purchase in a run raises the next price by this much. */
+  maxHpPriceStep: 4,
 } as const;
 
 /** Progress & floor-clear balance (§2.7, §2.6). */
@@ -419,9 +464,20 @@ function adjustedPotionCount(base: number, difficulty: Difficulty): number {
  */
 export function getFloorConfigForDifficulty(difficulty: Difficulty, floor: number): FloorConfig {
   const base = getFloorConfig(floor);
+  let monsters = extraMonsterCounts(base.monsters, difficulty, floor);
+
+  // Hell swaps the final Dragon for the Hydra body plus its heads.
+  if (difficulty === 'hell' && floor === FINAL_FLOOR) {
+    monsters = [
+      ...monsters.filter((entry) => entry.id !== 'dragon'),
+      { id: 'hydraBody', count: 1 },
+      { id: 'hydraHead', count: HYDRA_HEAD_COUNT },
+    ];
+  }
+
   return {
     ...base,
-    monsters: extraMonsterCounts(base.monsters, difficulty, floor),
+    monsters,
     items: {
       ...base.items,
       gold: hasShopLater(difficulty, floor) ? base.items.gold : 0,

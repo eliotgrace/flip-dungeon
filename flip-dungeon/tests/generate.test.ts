@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   FINAL_FLOOR,
   FLOORS,
+  bossHpFor,
   getFloorConfig,
   getFloorConfigForDifficulty,
   monsterPower,
@@ -165,13 +166,27 @@ describe('generateFloor', () => {
         }
 
         if (floor === 10) {
-          expect(countMonster(tiles, 'dragon')).toBe(1);
-          const dragon = tiles.find(
-            (tile) => tile.content.kind === 'monster' && tile.content.monster === 'dragon',
-          );
-          expect(dragon?.content.kind).toBe('monster');
-          if (dragon?.content.kind === 'monster') {
-            expect(dragon.content.power).toBe(monsterPower('dragon', difficulty));
+          if (difficulty === 'hell') {
+            expect(countMonster(tiles, 'dragon')).toBe(0);
+            expect(countMonster(tiles, 'hydraBody')).toBe(1);
+            expect(countMonster(tiles, 'hydraHead')).toBe(4);
+            const body = tiles.find(
+              (tile) => tile.content.kind === 'monster' && tile.content.monster === 'hydraBody',
+            );
+            if (body?.content.kind === 'monster') {
+              expect(body.content.power).toBe(monsterPower('hydraBody', difficulty));
+              expect(body.content.bossMaxHp).toBe(bossHpFor('hydraBody', difficulty));
+            }
+          } else {
+            expect(countMonster(tiles, 'dragon')).toBe(1);
+            const dragon = tiles.find(
+              (tile) => tile.content.kind === 'monster' && tile.content.monster === 'dragon',
+            );
+            expect(dragon?.content.kind).toBe('monster');
+            if (dragon?.content.kind === 'monster') {
+              expect(dragon.content.power).toBe(monsterPower('dragon', difficulty));
+              expect(dragon.content.bossMaxHp).toBe(bossHpFor('dragon', difficulty));
+            }
           }
         }
       }

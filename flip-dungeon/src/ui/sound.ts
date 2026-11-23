@@ -1,5 +1,16 @@
 export type SoundName =
-  'flip' | 'hit' | 'pickup' | 'levelup' | 'death' | 'victory' | 'dragon' | 'scroll' | 'buy';
+  | 'flip'
+  | 'hit'
+  | 'pickup'
+  | 'levelup'
+  | 'death'
+  | 'victory'
+  | 'dragon'
+  | 'scroll'
+  | 'buy'
+  | 'bossHit'
+  | 'enrage'
+  | 'hydraDeath';
 
 type AudioContextConstructor = new () => AudioContext;
 
@@ -165,6 +176,74 @@ class SoundEngine {
         case 'buy':
           this.tone(context, master, { frequency: 880, duration: 0.05 });
           this.tone(context, master, { frequency: 1320, duration: 0.06, delay: 0.04 });
+          break;
+        case 'bossHit':
+          this.tone(context, master, {
+            type: 'sawtooth',
+            frequency: 150,
+            endFrequency: 55,
+            duration: 0.24,
+            gain: 0.9,
+          });
+          this.tone(context, master, {
+            type: 'square',
+            frequency: 80,
+            endFrequency: 38,
+            duration: 0.22,
+            gain: 0.55,
+            delay: 0.03,
+          });
+          this.tone(context, master, {
+            type: 'triangle',
+            frequency: 320,
+            endFrequency: 180,
+            duration: 0.1,
+            gain: 0.35,
+          });
+          break;
+        case 'enrage':
+          this.tone(context, master, {
+            type: 'sawtooth',
+            frequency: 180,
+            endFrequency: 360,
+            duration: 0.28,
+            gain: 0.55,
+          });
+          this.tone(context, master, {
+            type: 'square',
+            frequency: 110,
+            endFrequency: 220,
+            duration: 0.3,
+            gain: 0.35,
+            delay: 0.05,
+          });
+          break;
+        case 'hydraDeath':
+          this.tone(context, master, {
+            type: 'sawtooth',
+            frequency: 140,
+            endFrequency: 30,
+            duration: 0.9,
+            gain: 0.9,
+          });
+          this.tone(context, master, {
+            type: 'square',
+            frequency: 70,
+            endFrequency: 25,
+            duration: 0.85,
+            gain: 0.55,
+            delay: 0.05,
+          });
+          [220, 180, 140].forEach((frequency, index) => {
+            this.tone(context, master, {
+              type: 'triangle',
+              frequency,
+              endFrequency: frequency / 2,
+              duration: 0.18,
+              gain: 0.5,
+              delay: 0.08 + index * 0.12,
+            });
+          });
           break;
         default:
           break;

@@ -113,6 +113,31 @@ describe('run saves', () => {
     expect(loadRun()?.resultRecorded).toBe(true);
   });
 
+  it('round-trips boss HP and the Max HP purchase count', () => {
+    const base = createRun(1, 10, 'hell');
+    const tiles = base.tiles.map((tile) => ({ ...tile, content: { ...tile.content } }));
+    tiles[0] = {
+      content: {
+        kind: 'monster',
+        monster: 'hydraBody',
+        power: 2,
+        alive: true,
+        bossHp: 10,
+        bossMaxHp: 14,
+      },
+      revealed: true,
+      mark: null,
+      adjacentPower: 0,
+    };
+    const state = { ...base, tiles, maxHpBought: 2 };
+
+    saveRun(state);
+
+    expect(loadRun()).toEqual(state);
+    expect(loadRun()?.maxHpBought).toBe(2);
+    expect(loadRun()?.tiles[0]?.content).toMatchObject({ bossHp: 10, bossMaxHp: 14 });
+  });
+
   it('clears the saved run', () => {
     saveRun(createRun(9));
     clearRun();
@@ -168,6 +193,21 @@ describe('bad saves', () => {
     };
     expect(isGameState(badContent)).toBe(false);
 
+    const badBoss = { ...state, tiles: state.tiles.map((tile) => ({ ...tile })) };
+    badBoss.tiles[0] = {
+      ...badBoss.tiles[0]!,
+      content: {
+        kind: 'monster',
+        monster: 'dragon',
+        power: 6,
+        alive: true,
+        bossHp: 5,
+        bossMaxHp: 2,
+      },
+    };
+    expect(isGameState(badBoss)).toBe(false);
+
+    expect(isGameState({ ...state, maxHpBought: undefined })).toBe(false);
     expect(isGameState({ ...state, difficulty: 'nightmare' })).toBe(false);
   });
 

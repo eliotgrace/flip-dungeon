@@ -1,5 +1,6 @@
 import {
   ITEM_RULES,
+  bossHpFor,
   getFloorConfigForDifficulty,
   monsterPower,
   scaleGold,
@@ -72,11 +73,13 @@ export function generateFloor(
   for (const entry of config.monsters) {
     for (let placed = 0; placed < entry.count; placed += 1) {
       const index = takeRandom(rng, monsterPool);
+      const bossHp = bossHpFor(entry.id, difficulty);
       tiles[index] = makeTile({
         kind: 'monster',
         monster: entry.id,
         power: monsterPower(entry.id, difficulty),
         alive: true,
+        ...(bossHp === undefined ? {} : { bossHp, bossMaxHp: bossHp }),
       });
       taken.add(index);
     }

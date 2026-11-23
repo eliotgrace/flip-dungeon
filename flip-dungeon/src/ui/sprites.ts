@@ -9,6 +9,8 @@ export const MONSTER_SPRITES: Record<MonsterId, string> = {
   ghost: '👻',
   ogre: '👹',
   dragon: '🐉',
+  hydraHead: '🐍',
+  hydraBody: '🐲',
 };
 
 export const ITEM_SPRITES: Record<ItemId, string> = {

@@ -4,7 +4,9 @@ import {
   cascadeReveal,
   cloneTiles,
   computeAdjacentPower,
+  currentMonsterPower,
   getNeighbours,
+  hydraHeadsAlive,
   makeTile,
   monsterLegend,
   remainingPower,
@@ -195,7 +197,7 @@ describe('remainingPower', () => {
     tiles[4] = tile({ kind: 'empty' }, 25);
     tiles[0] = { ...tile(), mark: 'dragon' };
 
-    expect(remainingPower(tiles, 4, 3, 3, 'normal')).toBe(10);
+    expect(remainingPower(tiles, 4, 3, 3, 'normal')).toBe(19);
     expect(remainingPower(tiles, 4, 3, 3, 'hell')).toBe(0);
   });
 });
@@ -269,6 +271,32 @@ describe('monsterLegend', () => {
       { monster: 'rat', power: 1, total: 1, remaining: 1, marked: 2 },
       { monster: 'bat', power: 2, total: 1, remaining: 1, marked: 1 },
     ]);
+  });
+
+  it('uses the enraged Hydra head power and counts heads for the body guard', () => {
+    const tiles = [
+      monsterTile('hydraHead', 0),
+      monsterTile('hydraHead', 0),
+      monsterTile('hydraHead', 0, false),
+      monsterTile('hydraBody', 2),
+    ];
+
+    expect(hydraHeadsAlive(tiles)).toBe(2);
+    expect(currentMonsterPower(tiles, 'hydraHead', 'hell')).toBe(1);
+    expect(monsterLegend(tiles).find((entry) => entry.monster === 'hydraHead')).toMatchObject({
+      power: 1,
+      total: 3,
+      remaining: 2,
+    });
+  });
+
+  it('uses the current enraged head power for head marks in the assist', () => {
+    const tiles = Array.from({ length: 9 }, () => tile());
+    tiles[4] = tile({ kind: 'empty' }, 10);
+    tiles[0] = monsterTile('hydraHead', 4);
+    tiles[1] = { ...tile(), mark: 'hydraHead' as const };
+
+    expect(remainingPower(tiles, 4, 3, 3, 'hell')).toBe(6);
   });
 
   it('reports every placed monster as undefeated on a freshly generated floor', () => {

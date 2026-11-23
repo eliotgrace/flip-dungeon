@@ -19,7 +19,7 @@ const STEPS = [
   {
     icon: '🐉',
     title: 'Go deeper',
-    body: 'Find the stairs to descend. Shop between floors when you can. On floor 10, defeat the Dragon and open its chest to win. Difficulty changes the danger.',
+    body: 'Find the stairs to descend. Shop between floors when you can. On floor 10, bosses take several hits — the Dragon (Hard wakes it) or the Hydra (slay its heads first) — then open the chest to win.',
   },
 ] as const;
 

@@ -28,6 +28,8 @@ const MONSTER_IDS: readonly MonsterId[] = [
   'ghost',
   'ogre',
   'dragon',
+  'hydraHead',
+  'hydraBody',
 ];
 const ITEM_IDS: readonly ItemId[] = ['gold', 'potion', 'shield', 'scroll', 'heart', 'chest'];
 const SHOP_IDS: readonly ShopOfferId[] = ['potion', 'scroll', 'shield', 'maxHp'];
@@ -98,10 +100,22 @@ function isTileContent(value: unknown): value is TileContent {
     case 'empty':
     case 'stairs':
       return true;
-    case 'monster':
+    case 'monster': {
+      const bossHp = value.bossHp;
+      const bossMaxHp = value.bossMaxHp;
+      const bossHpOk = bossHp === undefined || isInt(bossHp, 0);
+      const bossMaxOk = bossMaxHp === undefined || isInt(bossMaxHp, 1);
+      const bossOrderOk =
+        typeof bossHp !== 'number' || typeof bossMaxHp !== 'number' || bossHp <= bossMaxHp;
       return (
-        isMonsterId(value.monster) && isInt(value.power, 1) && typeof value.alive === 'boolean'
+        isMonsterId(value.monster) &&
+        isInt(value.power, 0) &&
+        typeof value.alive === 'boolean' &&
+        bossHpOk &&
+        bossMaxOk &&
+        bossOrderOk
       );
+    }
     case 'item':
       return (
         isItemId(value.item) &&
@@ -135,6 +149,7 @@ export function isGameState(value: unknown): value is GameState {
   if (!isStatus(value.status)) return false;
   if (!isPlayer(value.player)) return false;
   if (!isRunStats(value.stats) || !isRunStats(value.floorStartStats)) return false;
+  if (!isInt(value.maxHpBought, 0)) return false;
   if (typeof value.resultRecorded !== 'boolean') return false;
   if (value.causeOfDeath !== undefined && !isMonsterId(value.causeOfDeath)) return false;
 

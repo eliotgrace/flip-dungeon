@@ -9,8 +9,13 @@ import {
   scrollCarryCap,
 } from '../src/config';
 import { buy, createRun, descend, leaveShop, reveal, useScroll } from '../src/game/actions';
-import { getArea, getNeighbours } from '../src/game/board';
-import { resolveDamage, shopOfferBlockReason, shopOffersFor } from '../src/game/progression';
+import { currentMonsterPower, getArea, getNeighbours, hydraHeadsAlive } from '../src/game/board';
+import {
+  dragonIsAwake,
+  resolveDamage,
+  shopOfferBlockReason,
+  shopOffersFor,
+} from '../src/game/progression';
 import { mulberry32, type Rng } from '../src/game/rng';
 import type { Difficulty, GameState, ItemId, ShopOfferId } from '../src/game/types';
 
@@ -43,6 +48,11 @@ interface BotRun {
   trace: FloorTrace[];
   reachedFinal: boolean;
   won: boolean;
+  bossSeen: boolean;
+  bossLevel: number;
+  bossHp: number;
+  bossMaxHp: number;
+  bossExchanges: number;
 }
 
 type Bot = (seed: number) => BotRun;
@@ -233,11 +243,15 @@ function chooseSafeMonster(state: GameState, minHpAfter = 3): number {
     const content = state.tiles[index]!.content;
     if (content.kind !== 'monster') continue;
 
-    const { damage } = resolveDamage(content.power, state.player.shield);
+    const power =
+      content.monster === 'hydraHead'
+        ? currentMonsterPower(state.tiles, 'hydraHead', state.difficulty)
+        : content.power;
+    const { damage } = resolveDamage(power, state.player.shield);
     if (state.player.hp - damage < minHpAfter) continue;
 
-    if (content.power < bestPower) {
-      bestPower = content.power;
+    if (power < bestPower) {
+      bestPower = power;
       best = index;
     }
   }
@@ -245,11 +259,35 @@ function chooseSafeMonster(state: GameState, minHpAfter = 3): number {
   return best;
 }
 
-/** On the final floor, take a survivable Dragon fight as soon as it is reachable. */
-function chooseDragon(state: GameState): number {
+function findRevealedBoss(state: GameState): number {
+  return state.tiles.findIndex(
+    (tile) =>
+      tile.revealed &&
+      tile.content.kind === 'monster' &&
+      (tile.content.monster === 'dragon' || tile.content.monster === 'hydraBody') &&
+      tile.content.alive,
+  );
+}
+
+function bossIsFightable(state: GameState, index: number): boolean {
+  const content = state.tiles[index]?.content;
+  if (content?.kind !== 'monster' || !content.alive) return false;
+  if (content.monster !== 'dragon' && content.monster !== 'hydraBody') return false;
+  return content.monster !== 'hydraBody' || hydraHeadsAlive(state.tiles) === 0;
+}
+
+/**
+ * Reveal a hidden final boss when the safe room is exhausted. The Easy Dragon
+ * must be a survivable hit; multi-turn bosses are safe to reveal because the
+ * next tap starts the exchange.
+ */
+function chooseBossReveal(state: GameState): number {
   for (const index of frontierIndices(state)) {
     const content = state.tiles[index]!.content;
-    if (content.kind !== 'monster' || content.monster !== 'dragon') continue;
+    if (content.kind !== 'monster' || !content.alive) continue;
+    if (content.monster === 'hydraBody') return index;
+    if (content.monster !== 'dragon') continue;
+    if (content.bossMaxHp !== undefined) return index;
 
     const { damage } = resolveDamage(content.power, state.player.shield);
     if (state.player.hp - damage > 0) return index;
@@ -257,8 +295,26 @@ function chooseDragon(state: GameState): number {
   return -1;
 }
 
+function recordBossEntry(run: BotRun, state: GameState): void {
+  if (run.bossSeen) return;
+  run.bossSeen = true;
+  run.bossLevel = state.player.level;
+  run.bossHp = state.player.hp;
+  run.bossMaxHp = state.player.maxHp;
+}
+
 /** Scroll target that opens the most hidden safe ground (or the stairs). */
 function chooseScrollTarget(state: GameState): number {
+  // The oracle knows the floor. If a potion is still hidden, reveal it first.
+  const hiddenPotion = state.tiles.findIndex(
+    (tile) =>
+      !tile.revealed &&
+      tile.mark === null &&
+      tile.content.kind === 'item' &&
+      tile.content.item === 'potion',
+  );
+  if (hiddenPotion >= 0) return hiddenPotion;
+
   let best = -1;
   let bestScore = 0;
 
@@ -270,6 +326,7 @@ function chooseScrollTarget(state: GameState): number {
       const tile = state.tiles[areaIndex]!;
       if (tile.revealed || tile.mark !== null) continue;
       if (tile.content.kind !== 'monster') score += 1;
+      if (tile.content.kind === 'item' && tile.content.item === 'potion') score += 20;
       if (tile.content.kind === 'stairs') score += 100;
     }
 
@@ -342,6 +399,11 @@ function playBot(
     trace: [newTrace(1, state)],
     reachedFinal: false,
     won: false,
+    bossSeen: false,
+    bossLevel: 0,
+    bossHp: 0,
+    bossMaxHp: 0,
+    bossExchanges: 0,
   };
   let actions = 0;
   const isOracle = shopRng === null;
@@ -374,6 +436,17 @@ function playBot(
     }
 
     if (isOracle) {
+      if (state.floor === FINAL_FLOOR) {
+        const boss = findRevealedBoss(state);
+        if (boss >= 0 && bossIsFightable(state, boss) && dragonIsAwake(state)) {
+          recordBossEntry(run, state);
+          run.bossExchanges += 1;
+          state = reveal(state, boss).state;
+          actions += 1;
+          continue;
+        }
+      }
+
       const safe = chooseSafeFrontier(state);
       if (safe >= 0) {
         state = reveal(state, safe).state;
@@ -382,9 +455,27 @@ function playBot(
       }
 
       if (state.floor === FINAL_FLOOR) {
-        const dragon = chooseDragon(state);
-        if (dragon >= 0) {
-          state = reveal(state, dragon).state;
+        const boss = findRevealedBoss(state);
+        if (boss >= 0 && bossIsFightable(state, boss)) {
+          recordBossEntry(run, state);
+          run.bossExchanges += 1;
+          state = reveal(state, boss).state;
+          actions += 1;
+          continue;
+        }
+
+        const bossReveal = chooseBossReveal(state);
+        if (bossReveal >= 0) {
+          const content = state.tiles[bossReveal]!.content;
+          if (
+            content.kind === 'monster' &&
+            content.monster === 'dragon' &&
+            content.bossMaxHp === undefined
+          ) {
+            recordBossEntry(run, state);
+            run.bossExchanges += 1;
+          }
+          state = reveal(state, bossReveal).state;
           actions += 1;
           continue;
         }
@@ -453,6 +544,10 @@ interface Summary {
   highest: number[];
   wins: number;
   beforeEarly: number;
+  bossSamples: number;
+  bossLevelTotal: number;
+  bossHpTotal: number;
+  bossExchangesTotal: number;
 }
 
 function emptyFloors(): FloorAggregate[] {
@@ -469,6 +564,10 @@ function simulate(bot: Bot): Summary {
   const highest = Array.from({ length: FINAL_FLOOR + 1 }, () => 0);
   let wins = 0;
   let beforeEarly = 0;
+  let bossSamples = 0;
+  let bossLevelTotal = 0;
+  let bossHpTotal = 0;
+  let bossExchangesTotal = 0;
 
   for (let runIndex = 0; runIndex < RUNS; runIndex += 1) {
     const run = bot(BASE_SEED + runIndex);
@@ -485,9 +584,24 @@ function simulate(bot: Bot): Summary {
     if (run.won) wins += 1;
     if (run.trace.some((trace) => trace.died && trace.floor < EARLY_DEATH_FLOOR)) beforeEarly += 1;
     highest[run.trace[run.trace.length - 1]!.floor] += 1;
+    if (run.bossSeen) {
+      bossSamples += 1;
+      bossLevelTotal += run.bossLevel;
+      bossHpTotal += run.bossHp;
+      bossExchangesTotal += run.bossExchanges;
+    }
   }
 
-  return { floors, highest, wins, beforeEarly };
+  return {
+    floors,
+    highest,
+    wins,
+    beforeEarly,
+    bossSamples,
+    bossLevelTotal,
+    bossHpTotal,
+    bossExchangesTotal,
+  };
 }
 
 function averageLossPct(summary: Summary, floor: number): number {
@@ -557,10 +671,28 @@ function runMode(difficulty: Difficulty): ModeResult {
   };
 }
 
+function averageBossStat(summary: Summary, total: number): number {
+  return summary.bossSamples === 0 ? 0 : total / summary.bossSamples;
+}
+
+function printBossTable(results: ModeResult[]): void {
+  console.log(`\nBoss metrics (oracle, ${RUNS} runs per mode)`);
+  console.log('  Mode    Boss samples  Avg level  Avg HP  Avg exchanges');
+  for (const result of results) {
+    const summary = result.oracle;
+    const level = averageBossStat(summary, summary.bossLevelTotal);
+    const hp = averageBossStat(summary, summary.bossHpTotal);
+    const exchanges = averageBossStat(summary, summary.bossExchangesTotal);
+    console.log(
+      `  ${DIFFICULTIES[result.difficulty].name.padEnd(7)} ${String(summary.bossSamples).padStart(12)}  ${level.toFixed(1).padStart(9)}  ${hp.toFixed(1).padStart(6)}  ${exchanges.toFixed(1).padStart(13)}`,
+    );
+  }
+}
+
 function printPresets(): void {
   console.log('\nDifficulty presets');
   console.log(
-    '  Mode    Shops       Gold  Prices  Potions   Scrolls        Extra monsters        Heal  HP  Dragon',
+    '  Mode    Shops       Gold  Prices  Potions   Scrolls        Extra monsters        Heal  HP  Boss',
   );
   for (const difficulty of DIFFICULTY_ORDER) {
     const preset = DIFFICULTIES[difficulty];
@@ -583,8 +715,12 @@ function printPresets(): void {
           : preset.extraMonsters === 'percent-15'
             ? '+15%'
             : '+25%';
+    const boss =
+      difficulty === 'hell'
+        ? `Hydra ${preset.hydraBossHp}hp/${preset.hydraBodyPower}dmg`
+        : `Dragon ${preset.dragonBossHp > 0 ? `${preset.dragonBossHp}hp` : '1-hit'}/${preset.dragonPower}dmg`;
     console.log(
-      `  ${preset.name.padEnd(7)} ${shops.padEnd(10)}  ${preset.goldMultiplier.toFixed(2)}  ${preset.shopPriceMultiplier.toFixed(2)}    ${potions.padEnd(8)}  ${scrolls.padEnd(8)} (cap ${preset.scrollCap})  ${extra.padEnd(20)}  ${preset.levelUpHeal}     ${preset.startingHp}   ${preset.dragonPower}`,
+      `  ${preset.name.padEnd(7)} ${shops.padEnd(10)}  ${preset.goldMultiplier.toFixed(2)}  ${preset.shopPriceMultiplier.toFixed(2)}    ${potions.padEnd(8)}  ${scrolls.padEnd(8)} (cap ${preset.scrollCap})  ${extra.padEnd(20)}  ${preset.levelUpHeal}     ${preset.startingHp}   ${boss}`,
     );
   }
 }
@@ -650,6 +786,7 @@ console.log(`Flip Dungeon difficulty sim — ${RUNS} seeded runs per bot per dif
 printPresets();
 const results = DIFFICULTY_ORDER.map((difficulty) => runMode(difficulty));
 printSummaryTable(results);
+printBossTable(results);
 printEarlyDeathRates(results);
 targetVerdicts(results);
 console.log(`\nCompleted in ${((Date.now() - started) / 1000).toFixed(1)}s`);

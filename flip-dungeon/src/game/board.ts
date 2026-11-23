@@ -103,6 +103,39 @@ export function computeAdjacentPower(tiles: Tile[], width: number, height: numbe
   return revealed;
 }
 
+/** Living Hydra heads. The body cannot be fought while this is above zero. */
+export function hydraHeadsAlive(tiles: readonly Tile[]): number {
+  return tiles.filter(
+    (tile) =>
+      tile.content.kind === 'monster' && tile.content.monster === 'hydraHead' && tile.content.alive,
+  ).length;
+}
+
+/**
+ * Current power for marks and assist maths. Hydra heads grow after each head
+ * dies; use the living head's current power, or the last known power if the
+ * heads are all dead.
+ */
+export function currentMonsterPower(
+  tiles: readonly Tile[],
+  monster: MonsterId,
+  difficulty: Difficulty,
+): number {
+  if (monster !== 'hydraHead') return monsterPower(monster, difficulty);
+
+  const heads = tiles.filter(
+    (tile) => tile.content.kind === 'monster' && tile.content.monster === 'hydraHead',
+  );
+  const first = heads.find((tile) => tile.content.kind === 'monster');
+  const base =
+    first?.content.kind === 'monster' ? first.content.power : monsterPower(monster, difficulty);
+  const dead = heads.filter(
+    (tile) => tile.content.kind === 'monster' && !tile.content.alive,
+  ).length;
+  const cap = base + Math.max(0, heads.length - 1);
+  return Math.min(base + dead, cap);
+}
+
 export interface MonsterLegendEntry {
   monster: MonsterId;
   power: number;
@@ -142,6 +175,17 @@ export function monsterLegend(tiles: readonly Tile[]): MonsterLegendEntry[] {
     }
   }
 
+  const headEntry = byType.get('hydraHead');
+  if (headEntry) {
+    const heads = tiles.filter(
+      (tile) => tile.content.kind === 'monster' && tile.content.monster === 'hydraHead',
+    );
+    const dead = heads.filter(
+      (tile) => tile.content.kind === 'monster' && !tile.content.alive,
+    ).length;
+    headEntry.power = Math.min(headEntry.power + dead, headEntry.power + heads.length - 1);
+  }
+
   for (const tile of tiles) {
     if (tile.revealed || tile.mark === null || tile.mark === 'unknown') continue;
     const entry = byType.get(tile.mark);
@@ -171,7 +215,7 @@ export function remainingPower(
     if (neighbour.revealed && neighbour.content.kind === 'monster') {
       value -= neighbour.content.power;
     } else if (!neighbour.revealed && neighbour.mark !== null && neighbour.mark !== 'unknown') {
-      value -= monsterPower(neighbour.mark, difficulty);
+      value -= currentMonsterPower(tiles, neighbour.mark, difficulty);
     }
   }
 

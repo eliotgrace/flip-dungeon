@@ -20,7 +20,7 @@ import {
   setMark,
   useScroll,
 } from '../src/game/actions';
-import { blankTiles, getArea, getNeighbours } from '../src/game/board';
+import { blankTiles, currentMonsterPower, getArea, getNeighbours } from '../src/game/board';
 import type {
   Difficulty,
   GameEvent,
@@ -83,6 +83,7 @@ function customState(
     stats,
     floorStartStats: { ...stats },
     shopBought: [],
+    maxHpBought: 0,
     resultRecorded: false,
   };
 }
@@ -754,6 +755,20 @@ describe('shop', () => {
     expect(after.player.hp).toBe(5 + SHOP.maxHpHeal);
     expect(after.player.gold).toBe(0);
   });
+
+  it('raises the Max HP price by the configured step each purchase', () => {
+    const first = buy(shopState({ hp: 5, maxHp: 10, gold: 30 }), 'maxHp').state;
+    expect(first.player.gold).toBe(30 - SHOP.maxHpPrice);
+    expect(first.maxHpBought).toBe(1);
+
+    const later = {
+      ...shopState({ hp: 5, maxHp: 10, gold: 30 }),
+      maxHpBought: 1,
+    };
+    const second = buy(later, 'maxHp').state;
+    expect(second.player.gold).toBe(30 - (SHOP.maxHpPrice + SHOP.maxHpPriceStep));
+    expect(second.maxHpBought).toBe(2);
+  });
 });
 
 describe('Dragon and victory chest', () => {
@@ -824,6 +839,280 @@ describe('Dragon and victory chest', () => {
     expect(after.status).toBe('won');
     expect(after.tiles[0]!.content).toMatchObject({ kind: 'item', collected: true });
     expect(events).toContainEqual({ type: 'won' });
+  });
+
+  it('reveals a multi-turn Dragon before the first exchange', () => {
+    const before = {
+      ...customState(
+        [
+          {
+            content: {
+              kind: 'monster',
+              monster: 'dragon',
+              power: 6,
+              alive: true,
+              bossHp: 10,
+              bossMaxHp: 10,
+            },
+            revealed: false,
+            mark: null,
+            adjacentPower: 0,
+          },
+        ],
+        1,
+        1,
+        { hp: 30, maxHp: 30, level: 5 },
+        'normal',
+      ),
+      floor: FINAL_FLOOR,
+    };
+
+    const first = reveal(before, 0);
+
+    expect(first.state.tiles[0]!.revealed).toBe(true);
+    expect(first.state.tiles[0]!.content).toMatchObject({ bossHp: 10, bossMaxHp: 10 });
+    expect(first.state.player.hp).toBe(30);
+    expect(first.events.some((event) => event.type === 'fought')).toBe(false);
+
+    const second = reveal(first.state, 0);
+    expect(second.state.tiles[0]!.content).toMatchObject({ bossHp: 5, alive: true });
+    expect(second.state.player.hp).toBe(24);
+    expect(second.events).toContainEqual(
+      expect.objectContaining({
+        type: 'fought',
+        bossDamage: 5,
+        bossHp: 5,
+        bossMaxHp: 10,
+        killed: false,
+        damage: 6,
+      }),
+    );
+  });
+
+  it('keeps Dragon damage between exchanges and leaves a chest on the kill', () => {
+    const before = {
+      ...customState(
+        [
+          {
+            content: {
+              kind: 'monster',
+              monster: 'dragon',
+              power: 6,
+              alive: true,
+              bossHp: 10,
+              bossMaxHp: 10,
+            },
+            revealed: true,
+            mark: null,
+            adjacentPower: 0,
+          },
+        ],
+        1,
+        1,
+        { hp: 30, maxHp: 30, level: 5 },
+        'normal',
+      ),
+      floor: FINAL_FLOOR,
+    };
+
+    const first = reveal(before, 0);
+    const second = reveal(first.state, 0);
+
+    expect(second.state.player.hp).toBe(18);
+    expect(second.state.tiles[0]!.content).toMatchObject({
+      kind: 'item',
+      item: 'chest',
+      collected: false,
+    });
+    expect(second.events).toContainEqual(
+      expect.objectContaining({ type: 'fought', bossHp: 0, killed: true }),
+    );
+    expect(second.events).toContainEqual({ type: 'chestAppeared', index: 0 });
+  });
+
+  it('keeps the Easy Dragon as a single-hit fight', () => {
+    const before = {
+      ...customState(
+        [
+          {
+            content: { kind: 'monster', monster: 'dragon', power: 12, alive: true },
+            revealed: true,
+            mark: null,
+            adjacentPower: 0,
+          },
+        ],
+        1,
+        1,
+        { hp: 30, maxHp: 30 },
+        'easy',
+      ),
+      floor: FINAL_FLOOR,
+    };
+
+    const { state: after, events } = reveal(before, 0);
+
+    expect(after.player.hp).toBe(22);
+    expect(after.player.level).toBe(2);
+    expect(after.tiles[0]!.content).toMatchObject({ kind: 'item', item: 'chest' });
+    expect(events).toContainEqual(expect.objectContaining({ type: 'fought', xp: 12 }));
+    expect(events).not.toContainEqual(expect.objectContaining({ type: 'fought', bossDamage: 1 }));
+  });
+
+  it('burns 1 HP per other reveal while the Hard Dragon is awake', () => {
+    const before = {
+      ...customState(
+        [
+          {
+            content: {
+              kind: 'monster',
+              monster: 'dragon',
+              power: 3,
+              alive: true,
+              bossHp: 25,
+              bossMaxHp: 25,
+            },
+            revealed: true,
+            mark: null,
+            adjacentPower: 0,
+          },
+          { content: { kind: 'empty' }, revealed: false, mark: null, adjacentPower: 0 },
+        ],
+        2,
+        1,
+        { hp: 5, maxHp: 10, shield: 2 },
+        'hard',
+      ),
+      floor: FINAL_FLOOR,
+    };
+
+    const { state: after, events } = reveal(before, 1);
+
+    expect(after.player.hp).toBe(5);
+    expect(after.player.shield).toBe(1);
+    expect(events).toContainEqual({
+      type: 'awakeDamage',
+      amount: 1,
+      absorbed: 1,
+      damage: 0,
+    });
+  });
+
+  it('does not let the Hydra body be fought while heads live', () => {
+    const before = {
+      ...customState(
+        [
+          {
+            content: {
+              kind: 'monster',
+              monster: 'hydraBody',
+              power: 2,
+              alive: true,
+              bossHp: 14,
+              bossMaxHp: 14,
+            },
+            revealed: true,
+            mark: null,
+            adjacentPower: 0,
+          },
+          {
+            content: { kind: 'monster', monster: 'hydraHead', power: 1, alive: true },
+            revealed: true,
+            mark: null,
+            adjacentPower: 0,
+          },
+        ],
+        2,
+        1,
+        { hp: 30, maxHp: 30, level: 5 },
+        'hell',
+      ),
+      floor: FINAL_FLOOR,
+    };
+
+    expect(reveal(before, 0).state).toBe(before);
+
+    const headless = {
+      ...before,
+      tiles: before.tiles.map((tile, index) =>
+        index === 1 && tile.content.kind === 'monster'
+          ? { ...tile, content: { ...tile.content, alive: false } }
+          : tile,
+      ),
+    };
+    const { state: after, events } = reveal(headless, 0);
+
+    expect(after.tiles[0]!.content).toMatchObject({ bossHp: 9, alive: true });
+    expect(events).toContainEqual(expect.objectContaining({ type: 'fought', bossDamage: 5 }));
+  });
+
+  it('enrages the remaining Hydra heads and exposes the body', () => {
+    const before = {
+      ...customState(
+        [
+          {
+            content: { kind: 'monster', monster: 'hydraHead', power: 0, alive: true },
+            revealed: true,
+            mark: null,
+            adjacentPower: 0,
+          },
+          {
+            content: { kind: 'monster', monster: 'hydraHead', power: 0, alive: true },
+            revealed: false,
+            mark: null,
+            adjacentPower: 0,
+          },
+        ],
+        2,
+        1,
+        { hp: 30, maxHp: 30 },
+        'hell',
+      ),
+      floor: FINAL_FLOOR,
+    };
+
+    const first = reveal(before, 0);
+
+    expect(first.state.tiles[1]!.content).toMatchObject({ power: 0, alive: true });
+    expect(currentMonsterPower(first.state.tiles, 'hydraHead', 'hell')).toBe(1);
+    expect(first.events).toContainEqual({ type: 'hydraEnraged', power: 1, headsRemaining: 1 });
+
+    const second = reveal(first.state, 1);
+    expect(second.state.tiles[1]!.content).toMatchObject({ alive: false });
+    expect(second.events).toContainEqual({ type: 'hydraHeadsCleared' });
+  });
+
+  it('fights the exposed Hydra body and leaves a chest', () => {
+    const before = {
+      ...customState(
+        [
+          {
+            content: {
+              kind: 'monster',
+              monster: 'hydraBody',
+              power: 2,
+              alive: true,
+              bossHp: 5,
+              bossMaxHp: 14,
+            },
+            revealed: true,
+            mark: null,
+            adjacentPower: 0,
+          },
+        ],
+        1,
+        1,
+        { hp: 30, maxHp: 30, level: 5 },
+        'hell',
+      ),
+      floor: FINAL_FLOOR,
+    };
+
+    const { state: after, events } = reveal(before, 0);
+
+    expect(after.player.hp).toBe(28);
+    expect(after.tiles[0]!.content).toMatchObject({ kind: 'item', item: 'chest' });
+    expect(events).toContainEqual(expect.objectContaining({ type: 'fought', killed: true }));
+    expect(events).toContainEqual({ type: 'chestAppeared', index: 0 });
   });
 });
 

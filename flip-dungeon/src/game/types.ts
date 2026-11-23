@@ -1,4 +1,5 @@
-export type MonsterId = 'rat' | 'bat' | 'skeleton' | 'goblin' | 'ghost' | 'ogre' | 'dragon';
+export type MonsterId =
+  'rat' | 'bat' | 'skeleton' | 'goblin' | 'ghost' | 'ogre' | 'dragon' | 'hydraHead' | 'hydraBody';
 
 /** Difficulty presets; all modifiers live in config.ts. */
 export type Difficulty = 'easy' | 'normal' | 'hard' | 'hell';
@@ -13,7 +14,15 @@ export type ShopOfferId = 'potion' | 'scroll' | 'shield' | 'maxHp';
 
 export type TileContent =
   | { kind: 'empty' }
-  | { kind: 'monster'; monster: MonsterId; power: number; alive: boolean }
+  | {
+      kind: 'monster';
+      monster: MonsterId;
+      power: number;
+      alive: boolean;
+      /** Multi-turn boss health; absent for one-hit monsters and the Easy Dragon. */
+      bossHp?: number;
+      bossMaxHp?: number;
+    }
   | { kind: 'item'; item: ItemId; amount?: number; collected: boolean }
   | { kind: 'stairs' };
 
@@ -60,6 +69,8 @@ export interface GameState {
   floorStartStats: RunStats;
   /** Offers already bought in the current between-floor shop. */
   shopBought: ShopOfferId[];
+  /** How many Max HP offers have been bought this run; drives the price rise. */
+  maxHpBought: number;
   /** True once a finished run has been written to best results. */
   resultRecorded: boolean;
   causeOfDeath?: MonsterId;
@@ -74,7 +85,15 @@ export type GameEvent =
       damage: number;
       absorbed: number;
       xp: number;
+      /** Present on a multi-turn boss exchange. */
+      bossDamage?: number;
+      bossHp?: number;
+      bossMaxHp?: number;
+      killed?: boolean;
     }
+  | { type: 'awakeDamage'; amount: number; absorbed: number; damage: number }
+  | { type: 'hydraEnraged'; power: number; headsRemaining: number }
+  | { type: 'hydraHeadsCleared' }
   | { type: 'collected'; index: number; item: ItemId; amount?: number }
   | { type: 'levelUp'; level: number }
   | { type: 'scrollUsed'; index: number }

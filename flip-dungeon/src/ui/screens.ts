@@ -311,7 +311,7 @@ export function showShop(options: ShopOptions): void {
     const nextFloor = state.floor + 1;
     const canShop = hasShopAfter(state.difficulty, state.floor);
     const canEarnClearBonus = hasShopLater(state.difficulty, state.floor);
-    const offers = shopOffersFor(state.difficulty);
+    const offers = shopOffersFor(state.difficulty, state.maxHpBought);
     const difficultyName = DIFFICULTIES[state.difficulty].name;
 
     dialog.innerHTML = `
@@ -405,14 +405,16 @@ export function showShop(options: ShopOptions): void {
   (firstOffer ?? dialog.querySelector<HTMLButtonElement>('[data-continue]'))?.focus();
 }
 
-/** Victory screen after opening the Dragon's chest (§2.9). */
+/** Victory screen after opening the final boss's chest (§2.9). */
 export function showVictory(state: GameState, options: EndScreenOptions): void {
   const overlay = createOverlay();
   const { dialog } = createDialog('victory-title', 'Victory!');
 
   const text = document.createElement('p');
   text.textContent =
-    'The Dragon falls and its treasure chest opens. You escape the dungeon richer than you entered.';
+    state.difficulty === 'hell'
+      ? 'The Hydra falls and its treasure chest opens. You escape the dungeon richer than you entered.'
+      : 'The Dragon falls and its treasure chest opens. You escape the dungeon richer than you entered.';
   dialog.appendChild(text);
 
   appendStats(dialog, runStatRows(state));

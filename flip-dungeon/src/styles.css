@@ -243,6 +243,121 @@ body {
   }
 }
 
+/* ---------- Boss panel ---------- */
+
+.boss {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  padding: 0 7px;
+  overflow: hidden;
+  border: 1px solid #5a3d2a;
+  border-radius: 999px;
+  background: #241a14;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.boss-name {
+  flex: 0 0 auto;
+  color: #ffd9a0;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.boss-hp {
+  flex: 0 0 auto;
+  color: #ffe9a8;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.boss-bar {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 34px;
+  height: 6px;
+  overflow: hidden;
+  border: 1px solid #4a3326;
+  border-radius: 999px;
+  background: #0b0e15;
+}
+
+.boss-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #ff9a5a, #d64545);
+  transition: width 160ms ease;
+}
+
+.boss-status {
+  flex: 0 1 auto;
+  overflow: hidden;
+  color: #e8b98a;
+  font-size: 10px;
+  text-overflow: ellipsis;
+}
+
+.boss.is-awake {
+  border-color: #ff7a2a;
+  box-shadow:
+    0 0 0 1px rgba(255, 122, 42, 0.35),
+    0 0 18px rgba(255, 90, 30, 0.18);
+}
+
+.boss.is-awake .boss-status {
+  color: #ffb36b;
+  font-weight: 700;
+}
+
+.boss.is-awake .boss-fill {
+  background: linear-gradient(90deg, #ffb347, #ff4d2e);
+}
+
+.boss.is-hit {
+  animation: boss-pulse 420ms ease-out;
+}
+
+@keyframes boss-pulse {
+  0% {
+    transform: scale(1);
+    filter: brightness(1);
+  }
+  30% {
+    transform: scale(1.03);
+    filter: brightness(1.5);
+  }
+  100% {
+    transform: scale(1);
+    filter: brightness(1);
+  }
+}
+
+.legend.is-enraged {
+  animation: legend-enrage 680ms ease-out;
+}
+
+@keyframes legend-enrage {
+  0%,
+  100% {
+    transform: scale(1);
+    filter: none;
+  }
+  30% {
+    transform: scale(1.04);
+    filter: hue-rotate(-25deg) brightness(1.5);
+  }
+  60% {
+    filter: hue-rotate(10deg) brightness(1.2);
+  }
+}
+
 /* ---------- First-play hint ---------- */
 
 .hint {
@@ -624,6 +739,14 @@ body {
 
 .effect-flash--victory {
   background: radial-gradient(circle at 50% 45%, rgba(255, 205, 80, 0.5), transparent 75%);
+}
+
+.effect-flash--boss {
+  background: radial-gradient(circle at 50% 45%, rgba(255, 120, 30, 0.42), transparent 70%);
+}
+
+.effect-flash--enrage {
+  background: radial-gradient(circle at 50% 45%, rgba(255, 60, 120, 0.35), transparent 70%);
 }
 
 @keyframes effect-fade {
@@ -1447,7 +1570,9 @@ body {
   :root:not([data-motion='full']) .game.is-damaged,
   :root:not([data-motion='full']) .hud-group.is-level-up,
   :root:not([data-motion='full']) .floating-text,
-  :root:not([data-motion='full']) .moment-banner {
+  :root:not([data-motion='full']) .moment-banner,
+  :root:not([data-motion='full']) .boss.is-hit,
+  :root:not([data-motion='full']) .legend.is-enraged {
     animation: none !important;
   }
 
@@ -1461,7 +1586,9 @@ body {
 :root[data-motion='reduce'] .game.is-damaged,
 :root[data-motion='reduce'] .hud-group.is-level-up,
 :root[data-motion='reduce'] .floating-text,
-:root[data-motion='reduce'] .moment-banner {
+:root[data-motion='reduce'] .moment-banner,
+:root[data-motion='reduce'] .boss.is-hit,
+:root[data-motion='reduce'] .legend.is-enraged {
   animation: none !important;
 }
 

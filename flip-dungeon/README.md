@@ -65,6 +65,14 @@ expires while the app is open offline, the cached game still opens; going online
 requires signing in through Access before new network requests succeed. The game is a
 static app and has no API or server-side data.
 
+## Boss fights
+
+- **Easy:** the Dragon is a one-hit fight.
+- **Normal/Hard:** the Dragon has boss HP (20 / 25) and fights over several exchanges. Each tap deals your level in damage, then the Dragon hits back with its power (shield first). Damage stays on the Dragon if you leave to collect items. The counterattack still happens on the killing blow.
+- **Hard:** once the Dragon is revealed, every other tile reveal costs 1 HP (shield first) until it dies. The boss panel shows **“The Dragon is awake 🔥”**.
+- **Hell:** the Hydra has a body (boss HP 14, power 2) and four heads. Heads are hidden monsters, appear in the legend and count toward the static numbers. The body is protected until all heads die; each head slain gives the remaining heads +1 power. Then the body fights over several turns and leaves the chest.
+- The Max HP shop offer costs 4 more each time you buy it in a run.
+
 ## Deploy to Cloudflare Pages (private repo + Access)
 
 These are the dashboard steps used for this project. The repository is private and the app
@@ -180,6 +188,9 @@ group, and reuse that group in each application policy.
 - **Difficulty modes:** done. Easy/Normal/Hard/Hell presets on top of the base floor table,
   title-screen picker with unlock chain and per-mode bests, shop scheduling, scroll caps and
   a difficulty balance sim.
+- **Boss fights:** done. Multi-turn Normal/Hard Dragon with boss HP and Hard awake pressure,
+  the Hell Hydra body and enraging heads, boss HP bar, boss-aware oracle sim and the rising
+  Max HP shop price.
 - **Milestone 5 — Juice & polish:** done. Staggered flips, damage/heal/level-up feedback,
   floating text, Dragon/chest moments, generated Web Audio blips, How to Play, reduced-motion
   support and tall-phone layout.

@@ -17,6 +17,7 @@
 ## 2. Core Rules
 
 ### 2.1 The board
+
 - Each floor is a rectangular grid of tiles (size per floor in §4.2).
 - Every tile has exactly one **content**: `empty`, `monster`, `item`, or `stairs`.
 - Each tile starts **hidden**. Hidden tiles can be **marked** by the player (a note only, like Minesweeper).
@@ -25,15 +26,17 @@
 - First-time players see a **dismissible hint** explaining the adjacency numbers ("Numbers show the total power of nearby monsters. Rats = 1, Bats = 2…"). It is shown once; dismissing it is remembered in settings.
 
 ### 2.2 Revealing tiles
+
 - Tapping a **hidden, unmarked** tile reveals it.
 - Tapping a **marked** tile does nothing (protects against mis-taps). The player must clear the mark first.
-- **First reveal of each floor is always safe:** the board is generated *after* the first tap, guaranteeing that the tapped tile is `empty` and none of its 8 neighbours contain a monster (so it has adjacent power 0 and cascades).
+- **First reveal of each floor is always safe:** the board is generated _after_ the first tap, guaranteeing that the tapped tile is `empty` and none of its 8 neighbours contain a monster (so it has adjacent power 0 and cascades).
 - **Cascade (flood fill):** if a revealed tile is `empty` with adjacent power `0`, automatically reveal all its unmarked hidden neighbours, recursively continuing through further `empty`/`0` tiles. Cascades can reveal items and stairs (they are revealed, not collected). Cascades never reveal monsters (guaranteed by the 0 rule).
 - Revealed deduction numbers are full-size and colour-coded in the centre (blank when 0), except on uncollected items, live monsters and stairs, which keep their icon centred and show the number as a larger, high-contrast corner badge (about 40% of the main number size, minimum 12px).
 - A collected item tile renders exactly like an empty tile (no icon or tint). On a defeated monster the monster emoji sits full-size and faded (greyscale, ~28% opacity) behind the number, which stays full-size, colour-coded and centred (hidden when 0).
 - Accessibility labels include the deduction number, e.g. "Empty, 4 nearby power" or "Defeated bat, 10 nearby power".
 
 ### 2.3 Monsters & combat
+
 - When a player **directly reveals a monster**, combat happens immediately:
   - Player takes `monster.power` damage. Shield points absorb up to the remaining shield first (`min(shield, damage)`) and are used up; any remainder is subtracted from HP.
   - The monster is defeated. Player gains XP equal to `monster.power`.
@@ -41,18 +44,22 @@
 - If HP reaches 0 → **Game Over**.
 - Shield is a consumable pool: it carries between fights and floors and does not regenerate.
 - A killing blow ends the run before rewards: the monster still counts as slain, but no XP is awarded and a level-up cannot revive the player.
-- Monsters revealed *without* combat (by a Scroll of Sight, §2.5) stay **alive and revealed**. Tapping a revealed live monster starts combat with the same rule. This lets players come back once they're stronger.
+- Monsters revealed _without_ combat (by a Scroll of Sight, §2.5) stay **alive and revealed**. Tapping a revealed live monster starts combat with the same rule. This lets players come back once they're stronger.
+- **Boss fights:** the Normal/Hard Dragon and the Hell Hydra body have boss HP. The first tap reveals the boss; every later tap is an exchange: the player deals damage equal to their level, then the boss deals its power (shield first). Damage persists on the boss, and a boss HP bar is shown while it is revealed. The counterattack still happens on the killing blow; if the player dies, the run ends immediately. Easy keeps the one-hit Dragon.
+- **Hard — the Dragon is awake:** once the Dragon is revealed, every other tile reveal costs 1 HP (shield first) until it is slain. A clear “The Dragon is awake 🔥” indicator sits in the boss panel.
+- **Hell — the Hydra:** a body tile plus four head tiles replace the Dragon. Heads are hidden monsters, count toward adjacent numbers, appear in the legend, and start at 0 power. Each head slain gives +1 power to every remaining head (1/2/3). The body cannot be fought until every head is dead (“Its heads protect it”); then it fights like the Dragon with its own boss HP. The body leaves the chest.
 
 ### 2.4 Items
+
 Revealed items are **not** collected automatically — the player taps a revealed item to pick it up. (This allows strategy, e.g. leaving a potion until it's needed.)
 
-| Item | Effect |
-|---|---|
-| Gold | +1 to +3 gold (rolled at generation); not generated once no shop remains |
-| Potion | Heal 4 HP (not above max) |
-| Shield | +3 shield points (max 6; if at max, converts to +3 gold) |
+| Item            | Effect                                                                                                                                          |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Gold            | +1 to +3 gold (rolled at generation); not generated once no shop remains                                                                        |
+| Potion          | Heal 4 HP (not above max)                                                                                                                       |
+| Shield          | +3 shield points (max 6; if at max, converts to +3 gold)                                                                                        |
 | Scroll of Sight | Added to inventory. When used: player taps a tile, revealing the 3×3 area centred on it **safely** (no combat; monsters stay alive and visible) |
-| Heart | +2 max HP and +2 HP (rare) |
+| Heart           | +2 max HP and +2 HP (rare)                                                                                                                      |
 
 Tapping a potion while at full HP does nothing: it stays on the board and is not consumed.
 
@@ -61,38 +68,44 @@ Scrolls have a difficulty carry cap (Easy/Normal 3, Hard 2, Hell 1). A scroll at
 **Final-floor economy:** once no shop remains in the run (currently floor 10), gold is pointless. Final-floor boards generate no gold tiles (those positions stay empty), the clear bonus is skipped, and a scroll at the carry cap stays on the board instead of converting to +2 gold. The rule is driven by "does any shop remain?" rather than hardcoding floor 10.
 
 ### 2.5 Using a scroll
+
 - An inventory button shows scroll count. Tapping it enters **scroll targeting mode** (clear visual state, cancel button). The next tile tap applies the scroll. Cascades still apply from every revealed `0` empty tile in the area.
 - The scroll reveals marked tiles too, clearing the mark; marks only protect against ordinary taps and cascades.
 - The scroll is only consumed when its 3×3 area contains at least one hidden tile. Otherwise targeting mode stays active and the player is told "Nothing hidden there".
 
 ### 2.6 Stairs & floor progression
+
 - Revealing the stairs shows them. Tapping revealed stairs → confirm dialog ("Descend to floor N+1?") → **floor summary + shop** screen (§2.8) → next floor.
 - The floor summary always appears. Shop offers appear only when the difficulty schedules a shop after that floor (Easy/Normal every floor, Hard 3/6/9, Hell 5/8/9); otherwise the screen has a Continue button only.
 - **Clear bonus:** if every non-monster tile is revealed when descending, award +5 gold (scaled by the difficulty gold multiplier) and show "Floor cleared!". Monsters — hidden, marked, alive or defeated — never block the bonus, and items only need to be revealed, not collected. The bonus is skipped when no shop remains in the run.
 - Descending requires the stairs to be revealed; floor 10 has no stairs.
 
 ### 2.7 XP and levelling
+
 - XP needed for next level = `5 × currentLevel` (L1→2: 5 XP, L2→3: 10 XP, ...). XP carries over.
 - On level up: +2 max HP and heal 4 HP (not a full heal). Show a short celebratory animation.
 
 ### 2.8 Shop (between floors)
+
 A compact screen with the floor summary at the top, 3–4 offers and a "To floor N+1" button. Each offer can be bought once per visit; offers that would have no effect (potion at full HP, shield at 6) are disabled rather than wasting gold.
 
-| Offer | Price |
-|---|---|
-| Potion (heal 4 now) | 3 gold |
-| Scroll of Sight | 5 gold |
-| +3 Shield (max 6) | 8 gold |
+| Offer                    | Price   |
+| ------------------------ | ------- |
+| Potion (heal 4 now)      | 3 gold  |
+| Scroll of Sight          | 5 gold  |
+| +3 Shield (max 6)        | 8 gold  |
 | +3 Max HP (also heals 3) | 10 gold |
 
-All prices and amounts live in `SHOP` / `ITEM_RULES` in `src/config.ts`; prices are multiplied by the difficulty's shop price multiplier and rounded. The shop sets the run status to `shop`; `leaveShop` starts the next floor. The scroll offer is disabled at the scroll carry cap.
+All prices and amounts live in `SHOP` / `ITEM_RULES` in `src/config.ts`; prices are multiplied by the difficulty's shop price multiplier and rounded. The shop sets the run status to `shop`; `leaveShop` starts the next floor. The scroll offer is disabled at the scroll carry cap. Each Max HP purchase in a run raises the next Max HP price by a flat +4 (`SHOP.maxHpPriceStep`).
 
 ### 2.9 Win / lose
+
 - **Win:** floor 10 contains the **Dragon** (base power 9, overridden per difficulty in §4.4) and the stairs are replaced by a treasure chest that only appears after the Dragon is defeated, on the tile where it fell. Defeating the Dragon puts a revealed chest there; tapping it wins the run.
 - Winning a difficulty unlocks the next one (Normal → Hard, Hard → Hell) and records that difficulty's best result.
 - **Lose:** HP reaches 0. Show the run summary: floor reached, level, gold left, gold earned/spent, monsters slain, tiles revealed and cause of death.
 
 ### 2.10 Marking (flags with monster values)
+
 - A hidden tile can hold a **mark**: `null`, `'unknown'`, or a `MonsterId` present on the floor. Marked tiles behave like Minesweeper flags: taps are ignored, cascades skip them, and a Scroll of Sight reveals them and clears the mark. Marks are part of the run state and are saved with the run.
 - **Mark picker:** long-press (~400 ms, light haptic if available), right-click, or a tap in **Flag mode** opens a popover anchored to the tile. It offers 🚩 unknown, one button per monster type on the current floor (emoji + power, in legend order), and ✕ clear. Buttons are at least 44×44 px, the current mark is highlighted, and the popover is clamped fully on screen. It closes on an outside tap or Escape. The right-click that opens it never applies an option on release.
 - **Native context menu:** while the game screen is mounted, `contextmenu` is prevented at the document level so it cannot cover the picker, the HUD, the shop or the settings menu. The title screen has no `.game` root, so it keeps the normal browser menu for copyable text.
@@ -106,14 +119,14 @@ All prices and amounts live in `SHOP` / `ITEM_RULES` in `src/config.ts`; prices 
 
 ## 3. Player Starting Stats
 
-| Stat | Start |
-|---|---|
+| Stat        | Start                         |
+| ----------- | ----------------------------- |
 | HP / Max HP | 10 / 10 (Hard and Hell 8 / 8) |
-| Shield | 0 |
-| Level | 1 |
-| XP | 0 |
-| Gold | 0 |
-| Scrolls | 1 |
+| Shield      | 0                             |
+| Level       | 1                             |
+| XP          | 0                             |
+| Gold        | 0                             |
+| Scrolls     | 1                             |
 
 Add §4.4's other modifiers (Dragon power, gold, potions, shops, scroll cap, level-up heal) on top of these stats.
 
@@ -123,30 +136,34 @@ Add §4.4's other modifiers (Dragon power, gold, potions, shops, scroll cap, lev
 
 ### 4.1 Monsters
 
-| Power | Name | Placeholder art |
-|---|---|---|
-| 1 | Rat | 🐀 |
-| 2 | Bat | 🦇 |
-| 3 | Skeleton | 💀 |
-| 4 | Goblin | 👺 |
-| 5 | Ghost | 👻 |
-| 6 | Ogre | 👹 |
-| 9 | Dragon (base; difficulty override 12/15/15/25) | 🐉 |
+| Power | Name                                              | Placeholder art |
+| ----- | ------------------------------------------------- | --------------- |
+| 1     | Rat                                               | 🐀              |
+| 2     | Bat                                               | 🦇              |
+| 3     | Skeleton                                          | 💀              |
+| 4     | Goblin                                            | 👺              |
+| 5     | Ghost                                             | 👻              |
+| 6     | Ogre                                              | 👹              |
+| 0*    | Hydra Head (Hell; enrages +1 per head slain)      | 🐍              |
+| 2*    | Hydra Body (Hell; boss HP 14)                     | 🐲              |
+| 9     | Dragon (Easy 12, Normal 6, Hard 3; boss HP 20/25) | 🐉              |
+
+\* Hydra values are Hell-only; the body also has a multi-turn boss HP bar.
 
 ### 4.2 Floor table (hand-designed, guardrail-checked)
 
-| Floor | Grid (cols×rows) | Monsters (power×count) | Gold | Potions | Shield | Scrolls | Hearts |
-|---|---|---|---|---|---|---|---|
-| 1 | 6×8 | 1×5, 2×1, 3×1 | 4 | 1 | 0 | 1 | 0 |
-| 2 | 6×8 | 1×5, 2×3, 3×1 | 4 | 1 | 1 | 0 | 0 |
-| 3 | 6×8 | 1×3, 2×2, 3×2, 4×2 | 5 | 1 | 0 | 1 | 1 |
-| 4 | 7×9 | 1×2, 2×4, 3×3, 4×2, 5×1 | 5 | 2 | 1 | 0 | 0 |
-| 5 | 7×9 | 2×4, 3×4, 4×3, 5×2 | 6 | 2 | 0 | 1 | 1 |
-| 6 | 7×9 | 2×3, 3×4, 4×4, 5×2, 6×1 | 6 | 2 | 1 | 0 | 0 |
-| 7 | 7×9 | 2×3, 3×4, 4×4, 5×3, 6×1 | 6 | 2 | 0 | 1 | 1 |
-| 8 | 7×10 | 2×3, 3×4, 4×4, 5×4, 6×2 | 7 | 2 | 1 | 0 | 0 |
-| 9 | 7×10 | 3×4, 4×5, 5×5, 6×3 | 7 | 3 | 0 | 1 | 1 |
-| 10 | 7×10 | 3×4, 4×4, 5×4, 6×5, Dragon×1 | 8 | 3 | 0 | 1 | 0 |
+| Floor | Grid (cols×rows) | Monsters (power×count)       | Gold | Potions | Shield | Scrolls | Hearts |
+| ----- | ---------------- | ---------------------------- | ---- | ------- | ------ | ------- | ------ |
+| 1     | 6×8              | 1×5, 2×1, 3×1                | 4    | 1       | 0      | 1       | 0      |
+| 2     | 6×8              | 1×5, 2×3, 3×1                | 4    | 1       | 1      | 0       | 0      |
+| 3     | 6×8              | 1×3, 2×2, 3×2, 4×2           | 5    | 1       | 0      | 1       | 1      |
+| 4     | 7×9              | 1×2, 2×4, 3×3, 4×2, 5×1      | 5    | 2       | 1      | 0       | 0      |
+| 5     | 7×9              | 2×4, 3×4, 4×3, 5×2           | 6    | 2       | 0      | 1       | 1      |
+| 6     | 7×9              | 2×3, 3×4, 4×4, 5×2, 6×1      | 6    | 2       | 1      | 0       | 0      |
+| 7     | 7×9              | 2×3, 3×4, 4×4, 5×3, 6×1      | 6    | 2       | 0      | 1       | 1      |
+| 8     | 7×10             | 2×3, 3×4, 4×4, 5×4, 6×2      | 7    | 2       | 1      | 0       | 0      |
+| 9     | 7×10             | 3×4, 4×5, 5×5, 6×3           | 7    | 3       | 0      | 1       | 1      |
+| 10    | 7×10             | 3×4, 4×4, 5×4, 6×5, Dragon×1 | 8    | 3       | 0      | 1       | 0      |
 
 Every floor 1–9 has exactly one stairs tile. Floor 10 has no stairs; the chest appears where the Dragon was after it is defeated.
 
@@ -155,6 +172,7 @@ This is the hand-designed table with only the ±1 count changes needed to satisf
 Density runs 14.6% → 25.7% and total monster power 10 → 87. The base table's hard guardrails still pass. Difficulty-specific targets and final sim results are in §4.4; soft targets remain INFO.
 
 ### 4.3 Generation rules
+
 1. Wait for the player's first tap on the floor (tile `start`).
 2. Mark `start` and its neighbours as **safe zone** (no monsters; `start` itself must be `empty`).
 3. Place monsters randomly outside the safe zone.
@@ -169,18 +187,21 @@ Use a **seeded PRNG** (e.g. mulberry32) so runs are reproducible from a seed. St
 
 Difficulty is a set of modifiers applied on top of the base floor table (§4.2), not a separate table.
 
-| Modifier | Easy | Normal | Hard | Hell |
-|---|---|---|---|---|
-| Shops after floors | all | all | 3, 6, 9 | 5, 8, 9 |
-| Gold multiplier | 1 | 0.75 | 0.45 | 0.5 |
-| Shop price multiplier | 1 | 1.25 | 1.4 | 1.45 |
-| Board potions | base | base | half (min 0) | base |
-| Scroll carry cap | 3 | 3 | 2 | 1 |
-| Board scrolls | base | base | base | 0 |
-| Extra monsters | 0 | +1 weakest type on floors 1–3 | +15% | +25% |
-| Level-up heal | 4 | 4 | 4 | 2 |
-| Starting HP | 10 | 10 | 8 | 8 |
-| Dragon power | 12 | 15 | 15 | 25 |
+| Modifier                   | Easy | Normal                        | Hard         | Hell           |
+| -------------------------- | ---- | ----------------------------- | ------------ | -------------- |
+| Shops after floors         | all  | all                           | 3, 6, 9      | 5, 8, 9        |
+| Gold multiplier            | 1    | 0.75                          | 0.45         | 0.5            |
+| Shop price multiplier      | 1    | 1.25                          | 1.4          | 1.45           |
+| Board potions              | base | base                          | half (min 0) | base           |
+| Scroll carry cap           | 3    | 3                             | 2            | 1              |
+| Board scrolls              | base | base                          | base         | 0              |
+| Extra monsters             | 0    | +1 weakest type on floors 1–3 | +15%         | +25%           |
+| Level-up heal              | 4    | 4                             | 4            | 2              |
+| Starting HP                | 10   | 10                            | 8            | 8              |
+| Dragon power               | 12   | 6                             | 3            | —              |
+| Dragon boss HP             | —    | 20                            | 25           | —              |
+| Hydra head power           | —    | —                             | —            | 0 (then 1/2/3) |
+| Hydra body power / boss HP | —    | —                             | —            | 2 / 14         |
 
 - Gold income is `round(base × multiplier)` (board gold, clear bonus and shield overflow). Shop prices are `max(1, round(base × price multiplier))`.
 - Hard/Hell extra monsters: `round(total × pct)` extra, spread one at a time across the monster types present in table order.
@@ -188,6 +209,37 @@ Difficulty is a set of modifiers applied on top of the base floor table (§4.2),
 - Every floor shows the floor summary. The shop section only appears on scheduled floors; otherwise the screen has a Continue button and no offers.
 - **Tuning note:** the first run of the requested presets gave Easy 99.7%, Normal 99.6%, Hard 99.6%, Hell 0.0%. Hard was far too easy and Hell was unwinnable (the oracle reached floor 10 in every mode but could not beat the Dragon). Only preset modifiers were changed: Hard went from 0.6 gold / 1.5 prices / −1 potion / 3 heal / 10 HP / 18 Dragon to 0.45 / 1.4 / half potions / 4 heal / 8 HP / 15 Dragon; Hell went from one shop / 1.5 prices / half potions / 8 HP / 22 Dragon to shops 5/8/9 / 1.45 prices / base potions / 8 HP / 25 Dragon. The base floor table is unchanged.
 - **Final sim (1,000 seeded runs per bot per mode, after final-floor gold changes):** Easy 99.7%, Normal 99.5%, Hard 61.4%, Hell 49.7% oracle chest wins; blind median floor 6/6/4/3; oracle floors 8–10 HP loss 36.4/48.7/28.8/48.9%; oracle fought 57.3/55.2/30.5/38.4%. All difficulty targets are INFO and met, including strict win-rate ordering.
+
+### 4.5 Boss fights (post-M4)
+
+- **Easy:** the original one-hit Dragon (power 12) is unchanged.
+- **Normal:** Dragon boss HP 20, power 6. The first tap reveals it; subsequent taps are exchanges. The Dragon counterattacks on every exchange, including the killing blow. Boss damage persists across item collection.
+- **Hard:** Dragon boss HP 25, power 3. Once revealed, every other tile reveal costs 1 HP (shield first) until it dies. The boss panel shows “The Dragon is awake 🔥”.
+- **Hell:** the Hydra body (power 2, boss HP 14) plus four heads (starting power 0, enraging to 1/2/3) replaces the Dragon. Heads count toward the static adjacent numbers and appear in the legend; marks/picker and the remaining-power assist use their current enraged power. The body is locked until all heads are dead, then fights like the Dragon and leaves the chest.
+- **Max HP shop:** base price plus a flat +4 for every previous Max HP purchase in the run.
+- **Boss HP bar:** shown whenever a revealed living boss has boss HP, including the Hydra body; it also shows remaining heads and the awake warning.
+
+**Initial sim before tuning** (Normal Dragon 20 HP / 15 power, Hard 28 / 15, Hydra 24 HP / head 3 / body 15):
+
+| Mode   | Oracle win | Boss samples | Avg level at boss | Avg HP at boss | Avg exchanges |
+| ------ | ---------: | -----------: | ----------------: | -------------: | ------------: |
+| Easy   |      99.7% |          997 |               8.0 |           21.1 |           1.0 |
+| Normal |       0.0% |          999 |               8.0 |           21.3 |           2.0 |
+| Hard   |       0.0% |         1000 |               5.9 |           13.6 |           1.6 |
+| Hell   |       0.0% |            0 |                 — |              — |             — |
+
+Only boss HP, boss power and Hydra head/body values were tuned. Final values: Normal Dragon 20 HP / 6 power; Hard 25 HP / 3 power; Hydra body 14 HP / 2 power, heads 0 → 1/2/3.
+
+**Final sim (1,000 seeded runs per bot per mode):** Easy 99.7%, Normal 99.3%, Hard 61.1%, Hell 33.8% oracle wins; all targets met and strictly ordered. Boss metrics:
+
+| Mode   | Oracle win | Boss samples | Avg level at boss | Avg HP at boss | Avg exchanges |
+| ------ | ---------: | -----------: | ----------------: | -------------: | ------------: |
+| Easy   |      99.7% |          997 |               8.0 |           21.1 |           1.0 |
+| Normal |      99.3% |          999 |               8.0 |           21.3 |           3.0 |
+| Hard   |      61.1% |         1000 |               5.9 |           13.6 |           5.0 |
+| Hell   |      33.8% |          611 |               7.0 |            5.1 |           1.6 |
+
+The oracle retreats to collect potions before/among boss exchanges, uses Scrolls of Sight to reveal hidden potions, and on Hard attacks the awake Dragon before spending more HP on other reveals.
 
 ---
 
@@ -206,6 +258,7 @@ Difficulty is a set of modifiers applied on top of the base floor table (§4.2),
 4. **Game Over screen** and **Victory screen** with run stats (floor, level, gold left/earned/spent, monsters slain, tiles revealed, seed) and "Play again" / "Title".
 
 ### Visual feedback (keep it simple, CSS-driven)
+
 - Flip animation when revealing (CSS 3D rotate or scale, about 240 ms; cascades staggered by 18 ms per tile up to 220 ms).
 - Screen/tile shake and red flash when damaged; green flash on heal; gold sparkle on level up.
 - Number colours like classic Minesweeper (1 blue, 2 green, 3 red, 4 navy, 5 maroon, 6+ teal/black). Ensure good contrast.
@@ -215,9 +268,11 @@ Difficulty is a set of modifiers applied on top of the base floor table (§4.2),
 - Respect `prefers-reduced-motion` (disable shakes/flips).
 
 ### Art
+
 - MVP uses **emoji plus CSS-styled tiles**. All visuals for content types come from one mapping in `src/ui/sprites.ts` so they can be swapped for pixel art later.
 
 ### Sound (implemented in Milestone 5)
+
 - Tiny Web Audio "blip" sounds generated in code (no audio files): flip, hit, pickup, level up, death, victory, Dragon, scroll and buy. Start the audio context only after the first user interaction (required by iOS). Mute toggle saved in settings.
 
 ---
@@ -238,12 +293,14 @@ Difficulty is a set of modifiers applied on top of the base floor table (§4.2),
 ## 7. Architecture
 
 ### 7.1 Principles
+
 - **Game logic is pure:** functions take a state plus an action and return a new state plus a list of **events** (e.g. `{type:'damaged', amount:2}`). No DOM, no `Math.random` (use the seeded RNG), no timers.
 - **The UI layer** renders from state and plays animations/sounds from events.
 - **Input is device-agnostic:** touch, mouse and keyboard all map to the same actions (`reveal(i)`, `setMark(i, mark)`, `useScroll(i)`, `collect(i)`, `descend()`, `buy(offerId)`, `leaveShop()`).
 - **One tap, one resolver:** a tile tap calls `reveal(i)`, which reveals a hidden tile (fighting a monster immediately), fights a revealed live monster, or collects a revealed item. The smaller actions remain available for tests and future UI.
 
 ### 7.2 Folder structure
+
 ```
 flip-dungeon/
 ├─ index.html
@@ -280,17 +337,19 @@ flip-dungeon/
 ```
 
 ### 7.3 Core types (guide; adjust as needed)
+
 ```ts
-type MonsterId = 'rat' | 'bat' | 'skeleton' | 'goblin' | 'ghost' | 'ogre' | 'dragon';
-type TileMark = 'unknown' | MonsterId;
-type ItemId = 'gold' | 'potion' | 'shield' | 'scroll' | 'heart' | 'chest';
-type ShopOfferId = 'potion' | 'scroll' | 'shield' | 'maxHp';
+type MonsterId =
+  "rat" | "bat" | "skeleton" | "goblin" | "ghost" | "ogre" | "dragon";
+type TileMark = "unknown" | MonsterId;
+type ItemId = "gold" | "potion" | "shield" | "scroll" | "heart" | "chest";
+type ShopOfferId = "potion" | "scroll" | "shield" | "maxHp";
 
 type TileContent =
-  | { kind: 'empty' }
-  | { kind: 'monster'; monster: MonsterId; power: number; alive: boolean }
-  | { kind: 'item'; item: ItemId; amount?: number; collected: boolean }
-  | { kind: 'stairs' };
+  | { kind: "empty" }
+  | { kind: "monster"; monster: MonsterId; power: number; alive: boolean }
+  | { kind: "item"; item: ItemId; amount?: number; collected: boolean }
+  | { kind: "stairs" };
 
 interface Tile {
   content: TileContent;
@@ -300,46 +359,65 @@ interface Tile {
 }
 
 interface Player {
-  hp: number; maxHp: number; shield: number;
-  level: number; xp: number; gold: number; scrolls: number;
+  hp: number;
+  maxHp: number;
+  shield: number;
+  level: number;
+  xp: number;
+  gold: number;
+  scrolls: number;
 }
 
-type Status = 'awaitingFirstTap' | 'playing' | 'shop' | 'dead' | 'won';
+type Status = "awaitingFirstTap" | "playing" | "shop" | "dead" | "won";
 
 interface RunStats {
-  monstersSlain: number; goldEarned: number; goldSpent: number; tilesRevealed: number;
+  monstersSlain: number;
+  goldEarned: number;
+  goldSpent: number;
+  tilesRevealed: number;
 }
 
 interface GameState {
-  version: number;          // save format version
-  difficulty: Difficulty;   // easy | normal | hard | hell
+  version: number; // save format version
+  difficulty: Difficulty; // easy | normal | hard | hell
   runSeed: number;
   floor: number;
-  width: number; height: number;
-  tiles: Tile[];            // index = y * width + x
+  width: number;
+  height: number;
+  tiles: Tile[]; // index = y * width + x
   player: Player;
   status: Status;
   stats: RunStats;
   floorStartStats: RunStats; // baseline for the floor summary
   shopBought: ShopOfferId[]; // current between-floor shop stock
-  resultRecorded: boolean;  // finished run already folded into best results
+  resultRecorded: boolean; // finished run already folded into best results
   causeOfDeath?: MonsterId;
 }
 
 type GameEvent =
-  | { type: 'revealed'; indices: number[] }
-  | { type: 'fought'; index: number; monster: MonsterId; damage: number; absorbed: number; xp: number }
-  | { type: 'collected'; index: number; item: ItemId; amount?: number }
-  | { type: 'levelUp'; level: number }
-  | { type: 'scrollUsed'; index: number }
-  | { type: 'bought'; offer: ShopOfferId; price: number }
-  | { type: 'shopOpened'; floor: number }
-  | { type: 'descended'; floor: number }
-  | { type: 'chestAppeared'; index: number }
-  | { type: 'died' } | { type: 'floorCleared' } | { type: 'won' };
+  | { type: "revealed"; indices: number[] }
+  | {
+      type: "fought";
+      index: number;
+      monster: MonsterId;
+      damage: number;
+      absorbed: number;
+      xp: number;
+    }
+  | { type: "collected"; index: number; item: ItemId; amount?: number }
+  | { type: "levelUp"; level: number }
+  | { type: "scrollUsed"; index: number }
+  | { type: "bought"; offer: ShopOfferId; price: number }
+  | { type: "shopOpened"; floor: number }
+  | { type: "descended"; floor: number }
+  | { type: "chestAppeared"; index: number }
+  | { type: "died" }
+  | { type: "floorCleared" }
+  | { type: "won" };
 ```
 
 ### 7.4 Persistence (`localStorage`)
+
 - `flipdungeon.run`: the current `GameState` in a versioned envelope (`SAVE_VERSION` 4), saved after **every state-changing action** (first tap, reveal, mark, scroll, descend, shop purchase, leave shop, new run, death/victory). This includes `difficulty`, `status`, marks, `shopBought`, `floorStartStats`, `resultRecorded` and all stats. On load it is structurally validated; corrupt, incomplete or old-version saves are removed gracefully, so the title simply omits Continue. A finished run's save is kept while its end screen is open (refresh still resumes it) and is cleared when the end screen is dismissed to the title or a new run starts.
 - `flipdungeon.best`: a versioned per-difficulty best book (highest floor, then level, then gold left) plus runs/wins per mode. Recorded once per finished run via `resultRecorded`, so reloading an end screen never double-counts. Abandoned runs are not counted. Version 1 (single M4 best) migrates into Normal.
 - `flipdungeon.unlocks`: the unlocked difficulty list (always at least Easy/Normal). Winning Normal unlocks Hard, winning Hard unlocks Hell; `?unlockAll=1` unlocks all in dev.
@@ -369,12 +447,14 @@ type GameEvent =
 ## 9. Milestones
 
 ### Milestone 0: Project setup
+
 - Vite + TypeScript (strict) project, Vitest configured, ESLint/Prettier.
 - Scripts: `dev`, `build`, `preview`, `test`.
 - Basic `index.html` with viewport meta and an empty app shell.
 - **Done when:** `npm run dev` shows a placeholder page; `npm run test` runs a sample test; `npm run build` succeeds.
 
 ### Milestone 1: The board (pure Minesweeper core)
+
 - Seeded RNG, floor generation (§4.3) using floor 1 from the config, adjacency computation, reveal, cascade, marking.
 - Render the grid with CSS Grid; tap/click to reveal, right-click / long-press / flag mode to mark.
 - Revealing a monster for now just shows it (no combat yet).
@@ -382,23 +462,27 @@ type GameEvent =
 - **Done when:** you can play a "board-clearing" Minesweeper-like game on phone and desktop, and the board fits the screen at 360×640 without scrolling.
 
 ### Milestone 2: Combat, items, progression
+
 - Player stats, the HUD, combat on reveal, defeated tiles, XP and levelling, item collection by tapping, scrolls with targeting mode, stairs + descend confirmation, clear bonus, floors 1–10 from the config, death → Game Over screen.
 - **Tests:** damage formula with shield; XP thresholds and level-up healing; potion caps at max HP; shield cap converts to gold; scroll reveals 3×3 without combat; tapping a live revealed monster starts combat; death sets status `dead`.
 - **Done when:** a full run from floor 1 to death or floor 10 is playable.
 
 ### Milestone 3: Shop, win condition, screens
+
 - Shop between floors (§2.8) with purchase validation; floor 10 Dragon + chest victory; title screen; floor summary; Victory screen; run stats.
 - **Tests:** can't buy without enough gold; shield purchase respects cap; the chest appears only after the Dragon is defeated; opening the chest sets `won`.
 - **Implemented:** title screen (session best, no Continue until M4), a combined floor-summary + shop screen, one purchase per offer per visit, the ⚙️ settings menu (assist/new run/quit), the Dragon chest victory and run stats on both end screens.
 - **Done when:** a complete run can be won or lost and you can start a new one from the title screen.
 
 ### Milestone 4: Persistence
+
 - Auto-save after every state-changing action, "Continue" on the title screen, best results, settings. Versioned saves with graceful fallback.
-- **Implemented:** versioned run saves (difficulty, board, marks, shop stock, status, stats), Continue restoring mid-floor/shop/end screens, per-difficulty best results with runs/wins and once-per-run recording, unlock persistence, and corrupt/old-save cleanup. `SAVE_VERSION` is 4.
+- **Implemented:** versioned run saves (difficulty, board, marks, shop stock, status, stats, boss HP and Max HP purchase count), Continue restoring mid-floor/shop/end screens, per-difficulty best results with runs/wins and once-per-run recording, unlock persistence, and corrupt/old-save cleanup. `SAVE_VERSION` is 5.
 - **Tests:** run round-trips (marks, shop state and difficulty), corrupt JSON/old version/structurally invalid saves are discarded, storage failures are non-fatal, per-difficulty bests and unlocks merge correctly and ignore corrupt data, settings persist.
 - **Done when:** refreshing the page mid-floor (including mid-shop) resumes exactly where you were; a corrupted/old save doesn't crash the game.
 
 ### Post-M4: Difficulty modes
+
 - Four data-driven presets in `config.ts` (Easy/Normal/Hard/Hell) modify the base table (§4.4): shops, gold/price multipliers, potions, scroll cap/board scrolls, extra monsters, level-up heal, starting HP and Dragon power.
 - Title picker with locked modes, unlock chain (Normal win → Hard, Hard win → Hell), per-mode bests, `?unlockAll=1` dev switch.
 - No-shop floors still show the floor summary with Continue; scroll offers and board pickups respect the carry cap.
@@ -406,12 +490,23 @@ type GameEvent =
 - **Tests:** modifier application, scroll cap conversion/disabled offer, shop scheduling, unlock chain/persistence, per-difficulty bests, save difficulty, final-floor gold/scroll rules.
 - **Sim:** every bot on every mode; final table in §4.4. All targets met (INFO).
 
+### Post-M4: Boss fights
+
+- Normal/Hard Dragon multi-turn boss HP, persistent damage, boss HP bar and Hard awake cost.
+- Hell Hydra body + four enraging heads, body guard, body boss HP and chest.
+- Max HP shop price rises by +4 per purchase in a run.
+- **Implemented:** boss HP stored on the monster tile, `bossExchange` action, awake damage, Hydra enrage events, boss bar, Hydra/awake feedback, and boss-aware sim metrics.
+- **Tests:** reveal-then-exchange, persistent boss damage, kill chest, Easy one-hit, Hard awake damage, Hydra guard/enrage/body fight, Max HP price steps, boss HP save round-trip, head marks/assist.
+- **Sim:** initial and final boss tables in §4.5; all targets met. All targets are INFO.
+
 ### Milestone 5: Juice & polish
+
 - **Implemented:** CSS flip animation with staggered reveal order (18 ms per tile, capped at 220 ms); red damage flash + screen shake; green heal flash; gold level-up flash and HUD pop; floating `+3 💰` / `−2 ❤️` text; distinct Dragon-defeat and chest-opening banners; generated Web Audio blips for flip, hit, pickup, level-up, death, victory, Dragon, scroll and buy, unlocked on the first pointer/key gesture; Settings sound toggle; tri-state motion setting (`system` / `reduced` / `full`) that defaults to the OS preference and exposes a `data-motion` CSS hook; 4-step How to Play overlay from the title and Settings, guarded against ghost clicks; board top-aligned below the HUD with width/height-aware tile sizing (min 24 px, max 72 px) so tall phones grow tiles and keep spare space near the bottom controls.
 - **Tests:** settings persistence for sound/motion; `resolveMotion` precedence; manual 360×640, 360×800 and 1920×1080 touch/desktop checks covering title, How to Play, settings, board fit, flip/damage/heal/level-up/Dragon/chest effects, audio unlock/mute and reduced motion.
 - **Done when:** the game feels responsive and satisfying; reduced motion disables shake/flip; audio is optional and starts only after interaction.
 
 ### Milestone 6: PWA & deployment
+
 - `vite-plugin-pwa` with `registerType: 'prompt'`, `injectRegister: false` and a manual `registerSW` call. Manifest: name **Flip Dungeon**, theme/background `#10131c`, `display: standalone`, `orientation: portrait`, 192/512/maskable-512 icons. Workbox precaches the app shell and skips `/cdn-cgi/*` so Cloudflare Access endpoints are never answered with the cached shell. `useCredentials: true` emits the manifest link with `crossorigin="use-credentials"`, so the manifest and its icons send the Access session cookie instead of being blocked.
 - In-app **“Update available — tap to reload”** prompt (`src/ui/pwa.ts`). A new worker waits; the player chooses when to reload. No silent mid-run swap. The run auto-save covers the reload.
 - Production-build hygiene: dev-only `?seed`, `?floor`, `?unlockAll` and the simulator are guarded by `import.meta.env.DEV`; `npm run verify:prod` builds and fails if those strings appear in `dist/`.
@@ -433,6 +528,10 @@ type GameEvent =
 - [ ] Victory: the Dragon leaves a chest, opening it shows the Victory screen with run stats; title/settings/new-run/quit flows work.
 - [ ] Difficulty picker: Easy/Normal start unlocked; Hard/Hell show 🔒 and the correct “Win on … to unlock” hint; the chain persists, per-mode bests are correct, and `?unlockAll=1` unlocks all in dev.
 - [ ] Difficulty in play: starting HP/level-up heal/Dragon power/potions/scroll cap/shop schedule match §4.4; a no-shop floor shows summary + Continue; a scroll at the cap converts to +2 gold and the shop scroll offer is disabled.
+- [ ] Boss fights: Normal/Hard show the Dragon boss bar; each tap is one exchange, damage persists across item collection, the killing blow still counterattacks, and death ends the run. Easy remains one-hit.
+- [ ] Hard boss: after the Dragon is revealed, every other reveal costs 1 HP (shield first), and “The Dragon is awake 🔥” is visible until it dies.
+- [ ] Hell Hydra: body + four heads are hidden monsters, heads count in numbers/legend, the body says “Its heads protect it” until all heads die, each head enrages the rest, and the body fight leaves the chest. Marks/picker/assist use the current head power.
+- [ ] Max HP shop price rises by +4 for each purchase in the run.
 - [ ] Mobile ghost clicks: tapping revealed stairs opens the descend confirmation and it stays open; the same holds for mark picker, settings, New Run, shop/summary, Game Over and Victory.
 - [ ] How to Play opens from the title and Settings, shows 4 steps, and survives a ghost tap on its backdrop.
 - [ ] Sound starts only after the first tap; the Settings mute toggle stops blips and the choice persists.
@@ -448,6 +547,7 @@ type GameEvent =
 ---
 
 ## 11. Out of Scope for v1 (ideas for later)
+
 - Daily seeded challenge with a shareable result.
 - Multiple hero classes (e.g. Knight starts with shield, Rogue starts with 3 scrolls).
 - Special tiles: traps, locked doors + keys, mimics disguised as chests, shrines.
@@ -459,4 +559,5 @@ type GameEvent =
 ---
 
 ## 12. Definition of Done for v1
+
 A player on a phone or PC can open the URL (or the home-screen app), read How to Play, start a run, flip tiles with deduction from the numbers, fight monsters, collect items, level up, shop between floors, descend 10 floors, beat the Dragon or die trying, see their stats, and start again — with progress surviving a page refresh, and no scrolling, zooming or gesture glitches on mobile.

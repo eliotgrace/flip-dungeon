@@ -103,16 +103,37 @@ export const SHOP_OFFERS: readonly ShopOffer[] = [
   },
 ];
 
-/** Shop offers with the selected difficulty's price multiplier applied. */
-export function shopOffersFor(difficulty: Difficulty): ShopOffer[] {
+/**
+ * Shop offers with the selected difficulty's price multiplier applied. Each
+ * Max HP purchase already made this run adds a flat step to the next price.
+ */
+export function shopOffersFor(difficulty: Difficulty, maxHpBought = 0): ShopOffer[] {
   return SHOP_OFFERS.map((offer) => ({
     ...offer,
-    price: scaledShopPrice(offer.price, difficulty),
+    price:
+      scaledShopPrice(offer.price, difficulty) +
+      (offer.id === 'maxHp' ? maxHpBought * SHOP.maxHpPriceStep : 0),
   }));
 }
 
-export function shopOffer(id: ShopOfferId, difficulty: Difficulty): ShopOffer | undefined {
-  return shopOffersFor(difficulty).find((offer) => offer.id === id);
+export function shopOffer(
+  id: ShopOfferId,
+  difficulty: Difficulty,
+  maxHpBought = 0,
+): ShopOffer | undefined {
+  return shopOffersFor(difficulty, maxHpBought).find((offer) => offer.id === id);
+}
+
+/** Hard mode: the revealed, living Dragon burns 1 HP from every other reveal. */
+export function dragonIsAwake(state: GameState): boolean {
+  if (state.difficulty !== 'hard') return false;
+  return state.tiles.some(
+    (tile) =>
+      tile.revealed &&
+      tile.content.kind === 'monster' &&
+      tile.content.monster === 'dragon' &&
+      tile.content.alive,
+  );
 }
 
 /** Why an offer cannot be bought right now, or null when it can. */

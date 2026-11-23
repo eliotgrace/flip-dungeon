@@ -1,5 +1,5 @@
-import { DIFFICULTIES, MONSTERS, monsterPower } from '../config';
-import { monsterLegend, remainingPower } from '../game/board';
+import { DIFFICULTIES, MONSTERS } from '../config';
+import { currentMonsterPower, hydraHeadsAlive, monsterLegend, remainingPower } from '../game/board';
 import { xpForNextLevel } from '../game/progression';
 import type { Difficulty, GameState, Tile } from '../game/types';
 import { FLAG_SPRITE, ITEM_NAMES, MONSTER_SPRITES, spriteFor } from './sprites';
@@ -29,6 +29,7 @@ function describeTile(
   shownPower: number,
   assist: boolean,
   difficulty: Difficulty,
+  tiles: readonly Tile[],
 ): string {
   const content = tile.content;
 
@@ -36,7 +37,8 @@ function describeTile(
     if (tile.mark === null) return `Hidden tile, row ${row} column ${column}`;
     if (tile.mark === 'unknown') return 'Hidden tile, flagged';
     const definition = MONSTERS[tile.mark];
-    return `Hidden tile, marked as ${definition.name}, power ${monsterPower(tile.mark, difficulty)}`;
+    const power = currentMonsterPower(tiles, tile.mark, difficulty);
+    return `Hidden tile, marked as ${definition.name}, power ${power}`;
   }
 
   const number = assist || shownPower > 0;
@@ -72,14 +74,19 @@ function powerMarkup(power: number, assist: boolean): string {
 }
 
 export type FloatingTarget = 'hp' | 'shield' | 'gold' | 'scroll' | 'level';
-export type FlashKind = 'damage' | 'heal' | 'levelup' | 'victory';
-export type MomentKind = 'dragon' | 'chest';
+export type FlashKind = 'damage' | 'heal' | 'levelup' | 'victory' | 'boss' | 'enrage';
+export type MomentKind = 'dragon' | 'hydra' | 'chest';
 
 export class GameView {
   readonly board: HTMLElement;
   private readonly gameEl: HTMLElement;
   private readonly boardWrap: HTMLElement;
   private readonly legendEl: HTMLElement;
+  private readonly bossEl: HTMLElement;
+  private readonly bossNameEl: HTMLElement;
+  private readonly bossStatusEl: HTMLElement;
+  private readonly bossHpEl: HTMLElement;
+  private readonly bossFill: HTMLElement;
   private readonly hintEl: HTMLElement;
   private readonly messageEl: HTMLElement;
   private readonly floorEl: HTMLElement;
@@ -103,6 +110,8 @@ export class GameView {
   private buttons: HTMLButtonElement[] = [];
   private cols = 0;
   private rows = 0;
+  private hintVisible = false;
+  private bossVisible = false;
 
   constructor(root: HTMLElement, handlers: GameViewHandlers) {
     root.innerHTML = `
@@ -145,6 +154,12 @@ export class GameView {
           </button>
         </div>
         <p class="message" data-message aria-live="polite"></p>
+        <div class="boss" data-boss hidden>
+          <span class="boss-name" data-boss-name></span>
+          <span class="boss-hp" data-boss-hp></span>
+          <span class="boss-bar"><span class="boss-fill" data-boss-fill></span></span>
+          <span class="boss-status" data-boss-status></span>
+        </div>
         <div class="board-wrap" data-board-wrap>
           <div class="board" data-board role="group" aria-label="Dungeon board"></div>
         </div>
@@ -168,6 +183,11 @@ export class GameView {
     this.board = root.querySelector<HTMLElement>('[data-board]')!;
     this.boardWrap = root.querySelector<HTMLElement>('[data-board-wrap]')!;
     this.legendEl = root.querySelector<HTMLElement>('[data-legend]')!;
+    this.bossEl = root.querySelector<HTMLElement>('[data-boss]')!;
+    this.bossNameEl = root.querySelector<HTMLElement>('[data-boss-name]')!;
+    this.bossStatusEl = root.querySelector<HTMLElement>('[data-boss-status]')!;
+    this.bossHpEl = root.querySelector<HTMLElement>('[data-boss-hp]')!;
+    this.bossFill = root.querySelector<HTMLElement>('[data-boss-fill]')!;
     this.hintEl = root.querySelector<HTMLElement>('[data-hint]')!;
     this.messageEl = root.querySelector<HTMLElement>('[data-message]')!;
     this.floorEl = root.querySelector<HTMLElement>('[data-floor]')!;
@@ -231,6 +251,7 @@ export class GameView {
 
     this.renderHud(state);
     this.renderLegend(state);
+    this.renderBoss(state);
 
     if (
       this.cols !== state.width ||
@@ -264,8 +285,8 @@ export class GameView {
    * message line is hidden so the board keeps its size on small screens.
    */
   setHintVisible(visible: boolean): void {
-    this.hintEl.hidden = !visible;
-    this.messageEl.hidden = visible;
+    this.hintVisible = visible;
+    this.syncMessageVisibility();
   }
 
   /** A short floating number near the HUD element it belongs to. */
@@ -307,6 +328,23 @@ export class GameView {
     window.setTimeout(() => this.levelGroup.classList.remove('is-level-up'), 700);
   }
 
+  playBossHit(): void {
+    this.playFlash('boss');
+    this.playShake();
+    this.bossEl.classList.remove('is-hit');
+    void this.bossEl.offsetWidth;
+    this.bossEl.classList.add('is-hit');
+    window.setTimeout(() => this.bossEl.classList.remove('is-hit'), 460);
+  }
+
+  playHydraEnrage(): void {
+    this.playFlash('enrage');
+    this.legendEl.classList.remove('is-enraged');
+    void this.legendEl.offsetWidth;
+    this.legendEl.classList.add('is-enraged');
+    window.setTimeout(() => this.legendEl.classList.remove('is-enraged'), 700);
+  }
+
   playVictoryMoment(kind: MomentKind): void {
     const banner = document.createElement('div');
     banner.className = `moment-banner moment-banner--${kind}`;
@@ -314,7 +352,9 @@ export class GameView {
     banner.innerHTML =
       kind === 'dragon'
         ? '<span class="moment-icon" aria-hidden="true">🐉</span><strong>The Dragon falls!</strong><span>A treasure chest appears.</span>'
-        : '<span class="moment-icon" aria-hidden="true">🎁</span><strong>Treasure!</strong><span>You escape the dungeon.</span>';
+        : kind === 'hydra'
+          ? '<span class="moment-icon" aria-hidden="true">🐲</span><strong>The Hydra falls!</strong><span>Its treasure chest appears.</span>'
+          : '<span class="moment-icon" aria-hidden="true">🎁</span><strong>Treasure!</strong><span>You escape the dungeon.</span>';
     document.body.appendChild(banner);
     this.playFlash('victory');
 
@@ -417,6 +457,57 @@ export class GameView {
     this.legendEl.hidden = false;
   }
 
+  private renderBoss(state: GameState): void {
+    const index = state.tiles.findIndex(
+      (tile) =>
+        tile.revealed &&
+        tile.content.kind === 'monster' &&
+        tile.content.alive &&
+        tile.content.bossMaxHp !== undefined,
+    );
+    if (index < 0) {
+      this.bossVisible = false;
+      this.syncMessageVisibility();
+      return;
+    }
+
+    const content = state.tiles[index]!.content;
+    if (content.kind !== 'monster') {
+      this.bossVisible = false;
+      this.syncMessageVisibility();
+      return;
+    }
+
+    const max = content.bossMaxHp ?? 0;
+    const hp = content.bossHp ?? max;
+    const name = MONSTERS[content.monster].name;
+    let status = 'Tap it to attack';
+    if (content.monster === 'dragon' && state.difficulty === 'hard') {
+      status = 'The Dragon is awake 🔥';
+    } else if (content.monster === 'hydraBody') {
+      const heads = hydraHeadsAlive(state.tiles);
+      status = heads > 0 ? `Heads protect it: ${heads} left` : 'The body is exposed';
+    }
+
+    this.bossNameEl.textContent = name;
+    this.bossHpEl.textContent = `${hp}/${max}`;
+    this.bossFill.style.width = `${max > 0 ? (hp / max) * 100 : 0}%`;
+    this.bossStatusEl.textContent = status;
+    this.bossEl.classList.toggle(
+      'is-awake',
+      content.monster === 'dragon' && state.difficulty === 'hard',
+    );
+    this.bossVisible = true;
+    this.syncMessageVisibility();
+    this.bossEl.setAttribute('aria-label', `${name}, ${hp} of ${max} boss HP. ${status}`);
+  }
+
+  private syncMessageVisibility(): void {
+    this.hintEl.hidden = !this.hintVisible;
+    this.messageEl.hidden = this.hintVisible || this.bossVisible;
+    this.bossEl.hidden = !this.bossVisible;
+  }
+
   private buildBoard(state: GameState): void {
     this.cols = state.width;
     this.rows = state.height;
@@ -462,10 +553,10 @@ export class GameView {
           button.innerHTML = `<span class="flag">${FLAG_SPRITE}</span>`;
         } else {
           classes.push('tile--marked-monster');
-          const definition = MONSTERS[tile.mark];
+          const markPower = currentMonsterPower(state.tiles, tile.mark, state.difficulty);
           button.innerHTML =
             `<span class="sprite mark-sprite" aria-hidden="true">${MONSTER_SPRITES[tile.mark]}</span>` +
-            `<span class="power mark-power">${definition.power}</span>` +
+            `<span class="power mark-power">${markPower}</span>` +
             `<span class="mark-flag" aria-hidden="true">${FLAG_SPRITE}</span>`;
         }
       }
@@ -500,7 +591,7 @@ export class GameView {
     button.className = classes.join(' ');
     button.setAttribute(
       'aria-label',
-      describeTile(tile, row, column, shownPower, assist, state.difficulty),
+      describeTile(tile, row, column, shownPower, assist, state.difficulty, state.tiles),
     );
   }
 

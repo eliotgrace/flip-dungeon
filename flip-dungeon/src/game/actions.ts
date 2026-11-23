@@ -12,9 +12,17 @@ import {
   scrollCarryCap,
   startingPlayer,
 } from '../config';
-import { blankTiles, cascadeReveal, cloneTiles, getArea } from './board';
+import {
+  blankTiles,
+  cascadeReveal,
+  cloneTiles,
+  currentMonsterPower,
+  getArea,
+  hydraHeadsAlive,
+} from './board';
 import { generateFloor } from './generate';
 import {
+  dragonIsAwake,
   grantXp,
   isFloorCleared,
   resolveDamage,
@@ -29,6 +37,7 @@ import type {
   RunStats,
   ShopOfferId,
   Status,
+  Tile,
   TileMark,
 } from './types';
 
@@ -58,6 +67,7 @@ export function createFloorState(
   player: Player,
   stats: RunStats,
   difficulty: Difficulty,
+  maxHpBought = 0,
 ): GameState {
   const config = getFloorConfigForDifficulty(difficulty, floor);
 
@@ -74,6 +84,7 @@ export function createFloorState(
     stats: { ...stats },
     floorStartStats: { ...stats },
     shopBought: [],
+    maxHpBought,
     resultRecorded: false,
   };
 }
@@ -133,11 +144,17 @@ export function reveal(state: GameState, index: number): ActionResult {
   if (target.mark !== null) return noop(state);
 
   if (target.revealed) {
-    if (target.content.kind === 'monster' && target.content.alive) return fight(working, index, []);
+    if (target.content.kind === 'monster' && target.content.alive) {
+      if (target.content.monster === 'hydraBody' && hydraHeadsAlive(working.tiles) > 0) {
+        return noop(working);
+      }
+      return fight(working, index, []);
+    }
     if (target.content.kind === 'item' && !target.content.collected) return collect(working, index);
     return noop(working);
   }
 
+  const awake = dragonIsAwake(working);
   const tiles = cloneTiles(working.tiles);
   const tile = tiles[index]!;
   tile.revealed = true;
@@ -147,7 +164,7 @@ export function reveal(state: GameState, index: number): ActionResult {
     revealedIndices.push(...cascadeReveal(tiles, working.width, working.height, index));
   }
 
-  const nextState: GameState = {
+  let nextState: GameState = {
     ...working,
     tiles,
     stats: {
@@ -155,17 +172,58 @@ export function reveal(state: GameState, index: number): ActionResult {
       tilesRevealed: working.stats.tilesRevealed + revealedIndices.length,
     },
   };
+  const events: GameEvent[] = [{ type: 'revealed', indices: revealedIndices }];
 
-  const revealedEvent: GameEvent = { type: 'revealed', indices: revealedIndices };
-  if (tile.content.kind === 'monster') return fight(nextState, index, [revealedEvent]);
+  if (awake && working.difficulty === 'hard') {
+    const awakeResult = applyAwakeDamage(nextState, revealedIndices.length);
+    nextState = awakeResult.state;
+    events.push(...awakeResult.events);
+    if (nextState.status === 'dead') return { state: nextState, events };
+  }
 
-  return { state: nextState, events: [revealedEvent] };
+  if (tile.content.kind === 'monster') {
+    // Multi-turn bosses are revealed first; the next tap starts an exchange.
+    if (
+      tile.content.monster === 'hydraBody' ||
+      (tile.content.monster === 'dragon' && tile.content.bossMaxHp !== undefined)
+    ) {
+      return { state: nextState, events };
+    }
+    return fight(nextState, index, events);
+  }
+
+  return { state: nextState, events };
+}
+
+function applyAwakeDamage(
+  state: GameState,
+  tilesRevealed: number,
+): { state: GameState; events: GameEvent[] } {
+  const { absorbed, damage } = resolveDamage(tilesRevealed, state.player.shield);
+  const shield = Math.max(0, state.player.shield - absorbed);
+  const hp = Math.max(0, state.player.hp - damage);
+  const events: GameEvent[] = [{ type: 'awakeDamage', amount: tilesRevealed, absorbed, damage }];
+
+  if (hp <= 0) {
+    events.push({ type: 'died' });
+    return {
+      state: {
+        ...state,
+        player: { ...state.player, hp: 0, shield },
+        status: 'dead',
+        causeOfDeath: 'dragon',
+      },
+      events,
+    };
+  }
+
+  return { state: { ...state, player: { ...state.player, hp, shield } }, events };
 }
 
 /**
  * Resolves combat on a revealed, living monster. Damage is applied first; a
  * killing blow ends the run (the monster still counts as slain) before XP and
- * level-ups are awarded.
+ * level-ups are awarded. Multi-turn bosses use `bossExchange` instead.
  */
 function fight(state: GameState, index: number, prefix: GameEvent[]): ActionResult {
   const tiles = cloneTiles(state.tiles);
@@ -175,7 +233,16 @@ function fight(state: GameState, index: number, prefix: GameEvent[]): ActionResu
   }
 
   const monster = tile.content;
-  const { absorbed, damage } = resolveDamage(monster.power, state.player.shield);
+  if (monster.bossHp !== undefined && monster.bossMaxHp !== undefined) {
+    return bossExchange(state, tiles, index, prefix);
+  }
+
+  // Hydra heads grow after each sibling dies, so use the current live power.
+  const attackPower =
+    monster.monster === 'hydraHead'
+      ? currentMonsterPower(state.tiles, 'hydraHead', state.difficulty)
+      : monster.power;
+  const { absorbed, damage } = resolveDamage(attackPower, state.player.shield);
   tile.content = { ...monster, alive: false };
 
   const shield = state.player.shield - absorbed;
@@ -185,6 +252,30 @@ function fight(state: GameState, index: number, prefix: GameEvent[]): ActionResu
     ...prefix,
     { type: 'fought', index, monster: monster.monster, damage, absorbed, xp: monster.power },
   ];
+
+  if (monster.monster === 'hydraHead') {
+    const remaining = tiles.filter(
+      (other) =>
+        other.content.kind === 'monster' &&
+        other.content.monster === 'hydraHead' &&
+        other.content.alive,
+    );
+    const deadHeads = tiles.filter(
+      (other) =>
+        other.content.kind === 'monster' &&
+        other.content.monster === 'hydraHead' &&
+        !other.content.alive,
+    ).length;
+    if (remaining.length > 0) {
+      events.push({
+        type: 'hydraEnraged',
+        power: monster.power + deadHeads,
+        headsRemaining: remaining.length,
+      });
+    } else {
+      events.push({ type: 'hydraHeadsCleared' });
+    }
+  }
 
   if (hp <= 0) {
     events.push({ type: 'died' });
@@ -204,8 +295,8 @@ function fight(state: GameState, index: number, prefix: GameEvent[]): ActionResu
   const xpResult = grantXp({ ...state.player, hp, shield }, monster.power, state.difficulty);
   for (const level of xpResult.levels) events.push({ type: 'levelUp', level });
 
-  // The final floor's Dragon leaves the victory chest behind (§2.9).
-  if (monster.monster === 'dragon') {
+  // The final floor's boss leaves the victory chest behind (§2.9).
+  if (monster.monster === 'dragon' || monster.monster === 'hydraBody') {
     tile.content = { kind: 'item', item: 'chest', collected: false };
     events.push({ type: 'chestAppeared', index });
   }
@@ -214,6 +305,77 @@ function fight(state: GameState, index: number, prefix: GameEvent[]): ActionResu
     state: { ...state, tiles, player: xpResult.player, stats },
     events,
   };
+}
+
+/**
+ * One exchange against a multi-turn boss: the player deals damage equal to
+ * their level, then the boss hits back unless the blow kills it.
+ */
+function bossExchange(
+  state: GameState,
+  tiles: Tile[],
+  index: number,
+  prefix: GameEvent[],
+): ActionResult {
+  const tile = tiles[index]!;
+  if (tile.content.kind !== 'monster') return { state, events: prefix };
+
+  const monster = tile.content;
+  const bossMaxHp = monster.bossMaxHp ?? 0;
+  const bossHp = Math.max(0, (monster.bossHp ?? bossMaxHp) - state.player.level);
+  const killed = bossHp <= 0;
+  const player: Player = { ...state.player };
+  const events: GameEvent[] = [...prefix];
+  const result = resolveDamage(monster.power, player.shield);
+  const absorbed = result.absorbed;
+  const damage = result.damage;
+  player.shield = Math.max(0, player.shield - absorbed);
+  player.hp = Math.max(0, player.hp - damage);
+
+  tile.content = { ...monster, bossHp, alive: !killed };
+  events.push({
+    type: 'fought',
+    index,
+    monster: monster.monster,
+    damage,
+    absorbed,
+    xp: killed ? monster.power : 0,
+    bossDamage: state.player.level,
+    bossHp,
+    bossMaxHp,
+    killed,
+  });
+
+  if (player.hp <= 0) {
+    events.push({ type: 'died' });
+    return {
+      state: {
+        ...state,
+        tiles,
+        player: { ...player, hp: 0 },
+        status: 'dead',
+        causeOfDeath: monster.monster,
+      },
+      events,
+    };
+  }
+
+  let stats = state.stats;
+  if (killed) {
+    stats = { ...stats, monstersSlain: stats.monstersSlain + 1 };
+    if (monster.monster === 'dragon' || monster.monster === 'hydraBody') {
+      tile.content = { kind: 'item', item: 'chest', collected: false };
+      events.push({ type: 'chestAppeared', index });
+    }
+    const xpResult = grantXp(player, monster.power, state.difficulty);
+    player.hp = xpResult.player.hp;
+    player.maxHp = xpResult.player.maxHp;
+    player.xp = xpResult.player.xp;
+    player.level = xpResult.player.level;
+    for (const level of xpResult.levels) events.push({ type: 'levelUp', level });
+  }
+
+  return { state: { ...state, tiles, player, stats }, events };
 }
 
 /** Picks up a revealed item and applies its effect (§2.4). */
@@ -326,18 +488,24 @@ export function useScroll(state: GameState, index: number): ActionResult {
     }
   }
 
-  return {
-    state: {
-      ...state,
-      tiles,
-      player: { ...state.player, scrolls: state.player.scrolls - 1 },
-      stats: { ...state.stats, tilesRevealed: state.stats.tilesRevealed + revealed.size },
-    },
-    events: [
-      { type: 'scrollUsed', index },
-      { type: 'revealed', indices: [...revealed] },
-    ],
+  let nextState: GameState = {
+    ...state,
+    tiles,
+    player: { ...state.player, scrolls: state.player.scrolls - 1 },
+    stats: { ...state.stats, tilesRevealed: state.stats.tilesRevealed + revealed.size },
   };
+  const events: GameEvent[] = [
+    { type: 'scrollUsed', index },
+    { type: 'revealed', indices: [...revealed] },
+  ];
+
+  if (dragonIsAwake(state) && state.difficulty === 'hard') {
+    const awakeResult = applyAwakeDamage(nextState, revealed.size);
+    nextState = awakeResult.state;
+    events.push(...awakeResult.events);
+  }
+
+  return { state: nextState, events };
 }
 
 /**
@@ -387,6 +555,7 @@ export function leaveShop(state: GameState): ActionResult {
     state.player,
     state.stats,
     state.difficulty,
+    state.maxHpBought,
   );
   return { state: next, events: [{ type: 'descended', floor: next.floor }] };
 }
@@ -396,7 +565,7 @@ export function buy(state: GameState, offerId: ShopOfferId): ActionResult {
   if (state.status !== 'shop') return noop(state);
   if (!hasShopAfter(state.difficulty, state.floor)) return noop(state);
 
-  const offer = shopOffer(offerId, state.difficulty);
+  const offer = shopOffer(offerId, state.difficulty, state.maxHpBought);
   if (!offer || shopOfferBlockReason(state, offer) !== null) {
     return noop(state);
   }
@@ -425,6 +594,7 @@ export function buy(state: GameState, offerId: ShopOfferId): ActionResult {
       player,
       stats: { ...state.stats, goldSpent: state.stats.goldSpent + offer.price },
       shopBought: [...state.shopBought, offerId],
+      maxHpBought: state.maxHpBought + (offerId === 'maxHp' ? 1 : 0),
     },
     events: [{ type: 'bought', offer: offerId, price: offer.price }],
   };

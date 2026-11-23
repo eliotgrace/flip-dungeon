@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DIFFICULTY_ORDER,
   FINAL_FLOOR,
+  HYDRA_HEAD_COUNT,
   getFloorConfig,
   getFloorConfigForDifficulty,
   hasShopAfter,
@@ -31,7 +32,10 @@ describe('difficulty preset table', () => {
     expect(MODES.map((mode) => startingPlayer(mode).maxHp)).toEqual([10, 10, 8, 8]);
     expect(MODES.map(levelUpHeal)).toEqual([4, 4, 4, 2]);
     expect(MODES.map(scrollCarryCap)).toEqual([3, 3, 2, 1]);
-    expect(MODES.map((mode) => monsterPower('dragon', mode))).toEqual([12, 15, 15, 25]);
+    expect(MODES.map((mode) => monsterPower('dragon', mode))).toEqual([12, 6, 3, 25]);
+    expect(MODES.map((mode) => getFloorConfigForDifficulty(mode, 10).monsters.length)).toEqual([
+      5, 5, 5, 6,
+    ]);
   });
 
   it('uses the gold and shop price multipliers', () => {
@@ -93,11 +97,14 @@ describe('difficulty floor modifiers', () => {
     expect(hard1).toBe(Math.round(totalMonsters('easy', 1) * 1.15));
     expect(hell1).toBe(Math.round(totalMonsters('easy', 1) * 1.25));
     expect(hard10).toBe(Math.round(totalMonsters('easy', 10) * 1.15));
-    expect(hell10).toBe(Math.round(totalMonsters('easy', 10) * 1.25));
+    // Hell replaces one Dragon with one body + four heads.
+    expect(hell10).toBe(Math.round(totalMonsters('easy', 10) * 1.25) + HYDRA_HEAD_COUNT);
 
     const types = getFloorConfigForDifficulty('hell', 10).monsters;
     expect(types.filter((entry) => entry.count > 0).length).toBeGreaterThan(1);
-    expect(types.find((entry) => entry.id === 'dragon')?.count).toBe(1);
+    expect(types.find((entry) => entry.id === 'dragon')).toBeUndefined();
+    expect(types.find((entry) => entry.id === 'hydraBody')?.count).toBe(1);
+    expect(types.find((entry) => entry.id === 'hydraHead')?.count).toBe(HYDRA_HEAD_COUNT);
   });
 
   it('reduces potions and board scrolls only on the harder modes', () => {
