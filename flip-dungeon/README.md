@@ -47,6 +47,11 @@ npm run preview
 - The manifest name is **Flip Dungeon**, display is `standalone`, orientation is
   `portrait`, and the theme/background colour is `#10131c`.
 - Icons are in `public/icons/`: 192×192, 512×512 and a 512×512 maskable icon.
+- Because the site is behind Cloudflare Access, the manifest link is emitted with
+  `crossorigin="use-credentials"` (`useCredentials: true`) so the browser sends the Access
+  session cookie when fetching the manifest and its icons. The service worker and icons are
+  same-origin and use the same signed-in cookie. `npm run verify:prod` asserts the attribute
+  and that the PWA files are present.
 - The app shell is precached. After one online load, the game opens offline.
 - When a new deployment is available, the app shows **“Update available — tap to reload”**.
   It never swaps the app silently mid-run. The run is auto-saved, so reloading resumes it.
@@ -62,72 +67,77 @@ static app and has no API or server-side data.
 
 ## Deploy to Cloudflare Pages (private repo + Access)
 
-These are the browser steps. The repository is private and already contains the app in the
-`flip-dungeon/` folder.
+These are the dashboard steps used for this project. The repository is private and the app
+lives in the `flip-dungeon/` folder.
 
-### 1. Connect the private GitHub repo to Cloudflare Pages
+### 1. Import the private repo into Cloudflare Pages
 
 1. Sign in to the [Cloudflare dashboard](https://dash.cloudflare.com/).
-2. Open **Workers & Pages** → **Create** → **Pages** → **Connect to Git**.
-3. Authorise GitHub if Cloudflare asks. Choose the private Flip Dungeon repository.
-4. Set **Production branch** to `main`.
-5. Set the build options:
-   - **Framework preset:** Vite (or “None”).
-   - **Root directory:** `flip-dungeon`.
-   - **Build command:** `npm run verify:prod`.
-   - **Build output directory:** `dist`.
-   - **Environment variable:** `NODE_VERSION = 22` (optional but recommended).
-6. Select **Save and Deploy**. Every push to `main` now deploys automatically. Pushes to
-   other branches create preview deployments. If the build uses an older Node, set
-   `NODE_VERSION=22` in the Pages environment variables.
+2. Open **Workers & Pages**.
+3. Click **Create application** → **Pages** tab → **Import an existing Git repository**.
+4. Authorise GitHub if asked and choose **eliotgrace/flip-dungeon** (private).
+5. Set **Project name** to `flip-dungeon` and **Production branch** to `main`.
+6. Set the build options:
+   - **Framework preset:** **None**
+   - **Build command:** `npm run build`
+   - **Build output directory:** `dist`
+   - Open **Root directory (advanced)** and set `flip-dungeon`
+   - Add the environment variable **`NODE_VERSION`** = **`22`**
+7. Click **Save and Deploy**.
+8. Wait for the first deployment. The production URL is
+   `https://flip-dungeon.pages.dev`.
 
-### 2. Enable Cloudflare Zero Trust (free plan)
+Every later push to `main` deploys automatically. The project uses `npm run build`;
+`npm run verify:prod` is the local check that also fails if dev-only strings or the PWA
+credential settings are missing.
+
+### 2. Enable Zero Trust (free plan)
 
 1. In the Cloudflare dashboard, open **Zero Trust**.
 2. Choose the **Free** plan (up to 50 users).
-3. Pick a team name. This creates `<your-team>.cloudflareaccess.com`.
+3. Set the team name; this creates `<team>.cloudflareaccess.com`.
+4. In **Zero Trust → Settings → Authentication**, enable **One-time PIN**.
 
-### 3. Create the Access application and policy
+### 3. Protect production and previews
 
-1. In **Zero Trust**, open **Access** → **Applications** → **Add an application**.
-2. Choose **Self-hosted**.
-3. Name it **Flip Dungeon**.
-4. Set **Session duration** to a value you are comfortable with (for example 24 hours or
-   1 week).
-5. Add the production hostname. For a Pages project that is
-   `<project>.pages.dev`; for a custom domain, use that domain. Leave the path empty.
-6. Add a policy:
-   - **Action:** Allow.
+1. Open the Pages project → **Settings → Preview access → Restrict previews**. This
+   protects preview deployments with Access.
+2. Open **Zero Trust → Access controls → Applications**.
+3. Click **Edit** on the Flip Dungeon application (or add it if it does not exist).
+4. Add the public hostname:
+   - **Subdomain:** leave empty.
+   - **Domain:** `flip-dungeon.pages.dev`.
+   - **Path:** empty.
+5. Add the wildcard hostname `*.flip-dungeon.pages.dev` in the same application so preview
+   deployments are covered.
+6. Save the application.
+7. Add an **Allow** policy:
    - **Name:** Approved players.
-   - **Include:** Emails. Add each approved email address.
-7. Save the application.
-8. In **Zero Trust** → **Settings** → **Authentication**, make sure **One-time PIN** is
-   enabled. That is the login method players will use.
+   - **Include:** **Emails**.
+   - Add each approved email address.
+8. Save the policy.
 
-### 4. Protect preview deployments too
+### 4. Add or remove allowed players
 
-Preview deployments use a different hostname. Add a second Access application for the
-preview pattern shown by Pages (for example `*.<project>.pages.dev`), or add each preview
-hostname you intend to share. Reuse the same “Approved players” policy or create a group
-for it.
+1. Open **Zero Trust → Access controls → Applications**.
+2. Click **Edit** on the Flip Dungeon application.
+3. Open the **Approved players** policy.
+4. Under **Include → Emails**, add or remove addresses. This is how you add friends.
+5. Save. New sign-ins use the updated list. Existing sessions can remain valid until the
+   session duration expires; shorten it if you need faster revocation.
+
+For several apps, create **Zero Trust → Access controls → Groups**, put the email list in a
+group, and reuse that group in each application policy.
 
 ### 5. Test the gate
 
-1. Open the production URL in a private/incognito window.
-2. Enter an approved email address. Cloudflare emails a one-time PIN.
-3. Enter the PIN. The game should load.
-4. Try an unapproved email. Access should deny it.
-
-## Add or remove allowed players
-
-1. In **Zero Trust**, open **Access** → **Applications** → **Flip Dungeon** → **Policies**.
-2. Edit the **Approved players** policy.
-3. Add or remove addresses under **Include** → **Emails**.
-4. Save. New sign-ins use the updated list. Existing sessions may remain valid until their
-   session duration expires; shorten the session duration if you need faster revocation.
-
-For several apps, create **Access** → **Groups** → **Flip Dungeon players**, put the email
-list in the group, and use that group in each application policy.
+1. Open `https://flip-dungeon.pages.dev` in a private/incognito window.
+2. Enter an approved email address and submit.
+3. Cloudflare emails a one-time PIN. Enter it.
+4. The game should load, the manifest should load without an Access error, and the browser
+   should offer installation.
+5. Try an unapproved email; Access should deny it.
+6. Open a preview URL to confirm previews are also gated.
 
 ## Security notes
 
@@ -151,8 +161,8 @@ list in the group, and use that group in each application policy.
   for the login page.
 - **Offline does not work:** load the production build once while online and signed in.
   The first load must go through Access so the service worker can cache the app shell.
-- **A preview URL is unprotected:** add that preview hostname or its pattern to a second
-  Access application.
+- **A preview URL is unprotected:** open the Pages project → **Settings → Preview access →
+  Restrict previews**, and make sure `*.flip-dungeon.pages.dev` is in the Access application.
 
 ## Status
 

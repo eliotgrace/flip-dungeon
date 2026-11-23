@@ -12,6 +12,9 @@ export default defineConfig({
       // until the player taps the update prompt.
       registerType: 'prompt',
       injectRegister: false,
+      // Cloudflare Access protects the deployed site. The default manifest fetch
+      // omits credentials, so tell the browser to send the Access session cookie.
+      useCredentials: true,
       devOptions: {
         enabled: false,
       },

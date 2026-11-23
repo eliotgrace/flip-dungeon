@@ -412,7 +412,7 @@ type GameEvent =
 - **Done when:** the game feels responsive and satisfying; reduced motion disables shake/flip; audio is optional and starts only after interaction.
 
 ### Milestone 6: PWA & deployment
-- `vite-plugin-pwa` with `registerType: 'prompt'`, `injectRegister: false` and a manual `registerSW` call. Manifest: name **Flip Dungeon**, theme/background `#10131c`, `display: standalone`, `orientation: portrait`, 192/512/maskable-512 icons. Workbox precaches the app shell and skips `/cdn-cgi/*` so Cloudflare Access endpoints are never answered with the cached shell.
+- `vite-plugin-pwa` with `registerType: 'prompt'`, `injectRegister: false` and a manual `registerSW` call. Manifest: name **Flip Dungeon**, theme/background `#10131c`, `display: standalone`, `orientation: portrait`, 192/512/maskable-512 icons. Workbox precaches the app shell and skips `/cdn-cgi/*` so Cloudflare Access endpoints are never answered with the cached shell. `useCredentials: true` emits the manifest link with `crossorigin="use-credentials"`, so the manifest and its icons send the Access session cookie instead of being blocked.
 - In-app **“Update available — tap to reload”** prompt (`src/ui/pwa.ts`). A new worker waits; the player chooses when to reload. No silent mid-run swap. The run auto-save covers the reload.
 - Production-build hygiene: dev-only `?seed`, `?floor`, `?unlockAll` and the simulator are guarded by `import.meta.env.DEV`; `npm run verify:prod` builds and fails if those strings appear in `dist/`.
 - Privacy: code lives in a **private GitHub repo**; Cloudflare Pages auto-deploys `main`; Cloudflare Access (Zero Trust free plan) protects production and preview hostnames with one-time PIN login and an approved-email policy. No secrets or tokens are committed. `public/robots.txt` and `public/_headers` add noindex/security headers as belt-and-braces.
@@ -439,6 +439,7 @@ type GameEvent =
 - [ ] Reduced motion follows the OS by default; the Settings System/Reduced/Full override changes flip/shake immediately.
 - [ ] Tall phone (360×800): the board stays top-aligned, tiles grow to the width limit, and the spare space sits above the bottom controls.
 - [ ] PWA: install from the production build on iOS/Android; it launches standalone in portrait and opens offline after the first authorized load.
+- [ ] PWA behind Access: the manifest link has `crossorigin="use-credentials"`; the manifest, 192/512 icons and service worker all load for a signed-in user, and installation is offered.
 - [ ] PWA update: a new deployment shows “Update available — tap to reload”; the app does not reload silently mid-run; tapping reload resumes the saved run.
 - [ ] Access: an approved email receives a one-time PIN and can play; an unapproved email is denied. Production and preview hostnames are both protected.
 - [ ] Production hygiene: `npm run verify:prod` passes and `dist/` contains no `?seed`, `?floor`, `?unlockAll`, `readDevOptions` or `createDevRun` strings.
