@@ -1,11 +1,12 @@
 import './styles.css';
-import { CLEAR_BONUS_GOLD, MONSTERS } from './config';
+import { CLEAR_BONUS_GOLD, MONSTERS, getFloorConfig } from './config';
 import { createDevRun, readDevOptions } from './dev';
-import { createRun, descend, reveal, toggleFlag, useScroll } from './game/actions';
+import { createRun, descend, reveal, setMark, useScroll } from './game/actions';
 import { isFloorCleared } from './game/progression';
-import type { GameEvent, GameState } from './game/types';
-import { dismissHint, isHintDismissed } from './storage';
+import type { GameEvent, GameState, TileMark } from './game/types';
+import { dismissHint, isAssistEnabled, isHintDismissed, setAssistEnabled } from './storage';
 import { attachBoardInput } from './ui/input';
+import { openMarkPicker, type MarkPickerMonster } from './ui/markPicker';
 import { GameView } from './ui/render';
 import { showConfirm, showGameOver } from './ui/screens';
 import { ITEM_NAMES, ITEM_SPRITES, MONSTER_SPRITES } from './ui/sprites';
@@ -101,16 +102,19 @@ class Game {
   private state: GameState;
   private flagMode = false;
   private scrollMode = false;
+  private assist: boolean;
   private hintShown: boolean;
   private gameOverOpen = false;
   private readonly view: GameView;
 
   constructor(root: HTMLElement) {
     this.state = this.newInitialState();
+    this.assist = isAssistEnabled();
     this.hintShown = !isHintDismissed();
     this.view = new GameView(root, {
       onToggleFlagMode: () => this.toggleFlagMode(),
       onScroll: () => this.toggleScrollMode(),
+      onToggleAssist: () => this.toggleAssist(),
       onNewRun: () => this.promptNewRun(),
       onDismissHint: () => this.hideHint(),
     });
@@ -118,7 +122,9 @@ class Game {
     attachBoardInput(this.view.board, {
       isFlagMode: () => this.flagMode && !this.scrollMode,
       onReveal: (index) => this.handleReveal(index),
-      onToggleFlag: (index) => this.handleFlag(index),
+      onMark: (index) => this.requestMark(index),
+      onMarkValue: (index, mark) => this.applyMark(index, mark),
+      onMarkPower: (index, power) => this.applyMarkPower(index, power),
     });
 
     this.render();
@@ -130,6 +136,7 @@ class Game {
     this.view.update(this.state, {
       flagMode: this.flagMode,
       scrollMode: this.scrollMode,
+      assist: this.assist,
     });
   }
 
@@ -192,8 +199,8 @@ class Game {
     const tile = this.state.tiles[index];
     if (!tile) return;
 
-    if (tile.flagged) {
-      this.view.setMessage('Flagged tiles are protected — unflag it first.');
+    if (tile.mark !== null) {
+      this.view.setMessage('Marked tiles are protected — clear the mark first.');
     } else if (tile.content.kind === 'item' && tile.content.collected) {
       this.view.setMessage('Already collected.');
     } else if (tile.content.kind === 'monster' && !tile.content.alive) {
@@ -209,26 +216,84 @@ class Game {
     }
   }
 
-  private handleFlag(index: number): void {
-    const result = toggleFlag(this.state, index);
+  private requestMark(index: number): void {
+    if (this.state.status !== 'playing' && this.state.status !== 'awaitingFirstTap') return;
 
-    if (result.state === this.state) {
-      if (this.state.tiles[index]?.revealed) {
-        this.view.setMessage('Revealed tiles cannot be flagged.');
+    const tile = this.state.tiles[index];
+    if (!tile || tile.revealed) {
+      this.view.setMessage('Revealed tiles cannot be marked.');
+      return;
+    }
+
+    const anchor = this.view.tileAt(index);
+    if (!anchor) return;
+
+    openMarkPicker({
+      anchor,
+      current: tile.mark,
+      monsters: this.floorMonsterTypes(),
+      onSelect: (mark) => this.applyMark(index, mark),
+    });
+  }
+
+  private floorMonsterTypes(): MarkPickerMonster[] {
+    const ids = new Set(getFloorConfig(this.state.floor).monsters.map((entry) => entry.id));
+    return [...ids]
+      .sort((a, b) => MONSTERS[a].power - MONSTERS[b].power)
+      .map((monster) => ({
+        monster,
+        power: MONSTERS[monster].power,
+        sprite: MONSTER_SPRITES[monster],
+        name: MONSTERS[monster].name,
+      }));
+  }
+
+  private applyMark(index: number, mark: TileMark | null): void {
+    const before = this.state;
+    const result = setMark(before, index, mark);
+
+    if (result.state === before) {
+      if (before.tiles[index]?.revealed) {
+        this.view.setMessage('Revealed tiles cannot be marked.');
       }
       return;
     }
 
     this.state = result.state;
     this.render();
-    this.view.setMessage(this.state.tiles[index]?.flagged ? 'Flag placed.' : 'Flag removed.');
+
+    if (mark === null) {
+      this.view.setMessage('Mark cleared.');
+    } else if (mark === 'unknown') {
+      this.view.setMessage('Marked as unknown.');
+    } else {
+      const definition = MONSTERS[mark];
+      this.view.setMessage(`Marked as ${definition.name} (power ${definition.power}).`);
+    }
+  }
+
+  private applyMarkPower(index: number, power: number): void {
+    const type = this.floorMonsterTypes().find((entry) => entry.power === power);
+    if (!type) return;
+    this.applyMark(index, type.monster);
   }
 
   private toggleFlagMode(): void {
     this.flagMode = !this.flagMode;
     if (this.flagMode) this.scrollMode = false;
     this.render();
-    this.view.setMessage(this.flagMode ? 'Flag mode on — tap tiles to flag.' : 'Flag mode off.');
+    this.view.setMessage(
+      this.flagMode ? 'Flag mode on — tap a tile to choose a mark.' : 'Flag mode off.',
+    );
+  }
+
+  private toggleAssist(): void {
+    this.assist = !this.assist;
+    setAssistEnabled(this.assist);
+    this.render();
+    this.view.setMessage(
+      this.assist ? 'Remaining-power assist on.' : 'Remaining-power assist off.',
+    );
   }
 
   private toggleScrollMode(): void {

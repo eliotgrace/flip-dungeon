@@ -214,6 +214,35 @@ body {
   text-decoration: line-through;
 }
 
+.legend-marked {
+  margin-left: 2px;
+  color: var(--muted);
+  font-size: 0.92em;
+}
+
+.legend-item.is-overmarked {
+  color: #ff9a9a;
+}
+
+.legend-item.is-overmarked .legend-marked {
+  color: #ff9a9a;
+  opacity: 1;
+}
+
+.legend-marked--short {
+  display: none;
+}
+
+@media (max-width: 440px) {
+  .legend-marked--full {
+    display: none;
+  }
+
+  .legend-marked--short {
+    display: inline;
+  }
+}
+
 /* ---------- First-play hint ---------- */
 
 .hint {
@@ -358,8 +387,48 @@ body {
   transform: scale(0.96);
 }
 
-.tile--flagged {
+.tile--marked-unknown {
   background: linear-gradient(160deg, #4a3a28, #2c2118);
+}
+
+.tile--marked {
+  cursor: pointer;
+}
+
+.tile--marked-monster .mark-sprite {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.92em;
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+.tile--marked-monster .mark-power {
+  position: relative;
+  z-index: 1;
+  color: #f2c94c;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+.mark-flag {
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  z-index: 2;
+  font-size: 0.34em;
+  line-height: 1;
+  opacity: 0.9;
+}
+
+.power.assist-zero {
+  opacity: 0.35;
+}
+
+.power.assist-negative {
+  color: #ff6b6b;
 }
 
 .tile--revealed {
@@ -474,7 +543,7 @@ body {
 .bottombar {
   flex: 0 0 auto;
   display: flex;
-  gap: 8px;
+  gap: 6px;
 }
 
 .btn {
@@ -484,14 +553,15 @@ body {
   justify-content: center;
   gap: 4px;
   min-height: 44px;
-  padding: 8px 6px;
+  padding: 8px 4px;
   border: 1px solid var(--panel-border);
   border-radius: 10px;
   background: #1d2434;
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
@@ -518,6 +588,82 @@ body {
   background: #4a3a1a;
   color: #ffe9a3;
   box-shadow: inset 0 0 0 1px rgba(242, 201, 76, 0.3);
+}
+
+/* ---------- Mark picker ---------- */
+
+.mark-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  background: transparent;
+}
+
+.mark-picker {
+  position: fixed;
+  z-index: 56;
+  padding: 8px;
+  border: 1px solid #33405a;
+  border-radius: 12px;
+  background: #171c28;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+}
+
+.mark-options {
+  display: grid;
+  grid-template-columns: repeat(4, 44px);
+  gap: 6px;
+}
+
+.mark-option {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  background: #1d2434;
+  color: var(--text);
+  font-family: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mark-option:hover {
+  background: #242c3f;
+}
+
+.mark-option:focus-visible {
+  outline: 2px solid #8fb8ff;
+  outline-offset: 1px;
+}
+
+.mark-option.is-current {
+  border-color: var(--gold);
+  background: #4a3a1a;
+  box-shadow: inset 0 0 0 1px rgba(242, 201, 76, 0.3);
+}
+
+.mark-option-emoji {
+  font-size: 17px;
+  line-height: 1;
+}
+
+.mark-option-power {
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.mark-option.is-current .mark-option-power {
+  color: #ffe9a3;
 }
 
 /* ---------- Dialogs & game over ---------- */

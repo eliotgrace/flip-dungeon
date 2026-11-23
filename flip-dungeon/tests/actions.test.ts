@@ -8,7 +8,7 @@ import {
   SCROLL_RADIUS,
   getFloorConfig,
 } from '../src/config';
-import { createRun, descend, reveal, toggleFlag, useScroll } from '../src/game/actions';
+import { createRun, descend, reveal, setMark, useScroll } from '../src/game/actions';
 import { blankTiles, getArea, getNeighbours } from '../src/game/board';
 import type {
   GameEvent,
@@ -26,7 +26,7 @@ function playing(seed = 1234): GameState {
 }
 
 function hiddenIndex(state: GameState): number {
-  const index = state.tiles.findIndex((tile) => !tile.revealed && !tile.flagged);
+  const index = state.tiles.findIndex((tile) => !tile.revealed && tile.mark === null);
   if (index < 0) throw new Error('No hidden tile available');
   return index;
 }
@@ -38,7 +38,7 @@ function setContent(
   revealed = false,
 ): GameState {
   const tiles = state.tiles.map((tile) => ({ ...tile, content: { ...tile.content } }));
-  tiles[index] = { ...tiles[index]!, content, revealed, flagged: false };
+  tiles[index] = { ...tiles[index]!, content, revealed, mark: null };
   return { ...state, tiles };
 }
 
@@ -81,7 +81,7 @@ describe('createRun', () => {
     expect(state.width).toBe(profile.cols);
     expect(state.height).toBe(profile.rows);
     expect(state.tiles).toHaveLength(profile.cols * profile.rows);
-    expect(state.tiles.every((tile) => !tile.revealed && !tile.flagged)).toBe(true);
+    expect(state.tiles.every((tile) => !tile.revealed && tile.mark === null)).toBe(true);
     expect(state.player).toEqual({ ...PLAYER_START });
     expect(state.stats).toEqual({ monstersSlain: 0, goldEarned: 0, tilesRevealed: 0 });
   });
@@ -98,7 +98,7 @@ describe('reveal', () => {
 
         const startTile = state.tiles[start]!;
         expect(startTile.revealed).toBe(true);
-        expect(startTile.flagged).toBe(false);
+        expect(startTile.mark).toBeNull();
         expect(startTile.content.kind).toBe('empty');
         expect(startTile.adjacentPower).toBe(0);
 
@@ -443,17 +443,14 @@ describe('scroll of sight', () => {
     expect(after.player.xp).toBe(0);
   });
 
-  it('clears flags in the target area', () => {
+  it('clears marks in the target area', () => {
     const base = playing(63);
     const index = hiddenIndex(base);
-    const flagged = {
-      ...base,
-      tiles: base.tiles.map((tile, i) => (i === index ? { ...tile, flagged: true } : tile)),
-    };
+    const marked = setMark(base, index, 'bat').state;
 
-    const { state: after } = useScroll(flagged, index);
+    const { state: after } = useScroll(marked, index);
 
-    expect(after.tiles[index]!.flagged).toBe(false);
+    expect(after.tiles[index]!.mark).toBeNull();
     expect(after.tiles[index]!.revealed).toBe(true);
   });
 
@@ -576,12 +573,12 @@ describe('descend', () => {
     expect(events.some((event) => event.type === 'floorCleared')).toBe(false);
   });
 
-  it('awards the bonus even with hidden monsters, flagged or not', () => {
+  it('awards the bonus even with hidden monsters, marked or not', () => {
     const base = playing(75);
     const monsterIndex = base.tiles.findIndex((tile) => tile.content.kind === 'monster');
 
     const tiles = base.tiles.map((tile, index) => {
-      if (index === monsterIndex) return { ...tile, revealed: false, flagged: true };
+      if (index === monsterIndex) return { ...tile, revealed: false, mark: 'unknown' as const };
       return tile.content.kind === 'monster' ? tile : { ...tile, revealed: true };
     });
     const prepared = { ...base, tiles };
@@ -614,22 +611,34 @@ describe('descend', () => {
   });
 });
 
-describe('toggleFlag', () => {
-  it('toggles a flag on hidden tiles but never on revealed ones', () => {
+describe('setMark', () => {
+  it('sets unknown and monster marks and clears them', () => {
     const run = createRun(77);
 
-    const flagged = toggleFlag(run, 10).state;
-    expect(flagged.tiles[10]!.flagged).toBe(true);
+    const unknown = setMark(run, 10, 'unknown').state;
+    expect(unknown.tiles[10]!.mark).toBe('unknown');
 
-    const unflagged = toggleFlag(flagged, 10).state;
-    expect(unflagged.tiles[10]!.flagged).toBe(false);
+    const monster = setMark(unknown, 10, 'rat').state;
+    expect(monster.tiles[10]!.mark).toBe('rat');
 
-    const { state } = reveal(run, 20);
-    expect(toggleFlag(state, 20).state).toBe(state);
+    const cleared = setMark(monster, 10, null).state;
+    expect(cleared.tiles[10]!.mark).toBeNull();
   });
 
-  it('protects flagged tiles from taps, including the first tap', () => {
-    const run = toggleFlag(createRun(1), 15).state;
+  it('refuses to mark revealed tiles', () => {
+    const { state } = reveal(createRun(3), 20);
+    expect(setMark(state, 20, 'unknown').state).toBe(state);
+  });
+
+  it('only accepts monster types present on the floor', () => {
+    const run = createRun(1);
+
+    expect(setMark(run, 10, 'ghost').state).toBe(run);
+    expect(setMark(run, 10, 'rat').state.tiles[10]!.mark).toBe('rat');
+  });
+
+  it('protects marked tiles from taps, including the first tap', () => {
+    const run = setMark(createRun(1), 15, 'unknown').state;
 
     const { state, events } = reveal(run, 15);
 
@@ -639,26 +648,26 @@ describe('toggleFlag', () => {
     expect(events).toHaveLength(0);
   });
 
-  it('keeps flags placed before the board is generated', () => {
-    const run = toggleFlag(createRun(1234), 10).state;
+  it('keeps marks placed before the board is generated', () => {
+    const run = setMark(createRun(1234), 10, 'bat').state;
     const { state } = reveal(run, 24);
 
-    expect(state.tiles[10]!.flagged).toBe(true);
+    expect(state.tiles[10]!.mark).toBe('bat');
     expect(state.tiles[10]!.revealed).toBe(false);
   });
 
-  it('prevents a cascade from revealing a flagged neighbour', () => {
-    const run = toggleFlag(createRun(9), 20).state;
+  it('prevents a cascade from revealing a marked neighbour', () => {
+    const run = setMark(createRun(9), 20, 'unknown').state;
     const { state } = reveal(run, 21);
 
-    expect(state.tiles[20]!.flagged).toBe(true);
+    expect(state.tiles[20]!.mark).toBe('unknown');
     expect(state.tiles[20]!.revealed).toBe(false);
     expect(state.tiles[21]!.revealed).toBe(true);
   });
 
   it('ignores out-of-range indices', () => {
     const run = createRun(6);
-    expect(toggleFlag(run, -2).state).toBe(run);
-    expect(toggleFlag(run, 500).state).toBe(run);
+    expect(setMark(run, -2, 'unknown').state).toBe(run);
+    expect(setMark(run, 500, 'unknown').state).toBe(run);
   });
 });

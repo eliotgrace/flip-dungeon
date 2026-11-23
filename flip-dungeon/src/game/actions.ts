@@ -10,7 +10,7 @@ import {
 import { blankTiles, cascadeReveal, cloneTiles, getArea } from './board';
 import { generateFloor } from './generate';
 import { resolveDamage, grantXp, isFloorCleared } from './progression';
-import type { GameEvent, GameState, Player, RunStats, Status } from './types';
+import type { GameEvent, GameState, Player, RunStats, Status, TileMark } from './types';
 
 export interface ActionResult {
   state: GameState;
@@ -69,9 +69,10 @@ export function createRun(runSeed: number, floor = 1): GameState {
 /** Generates the floor around the first tap, preserving flags placed before it. */
 function generateInto(state: GameState, startIndex: number): GameState {
   const generated = generateFloor(state.runSeed, state.floor, startIndex);
-  const tiles = generated.tiles.map((tile, tileIndex) =>
-    state.tiles[tileIndex]?.flagged ? { ...tile, flagged: true } : tile,
-  );
+  const tiles = generated.tiles.map((tile, tileIndex) => {
+    const mark = state.tiles[tileIndex]?.mark ?? null;
+    return mark === null ? tile : { ...tile, mark };
+  });
 
   return {
     ...state,
@@ -93,12 +94,12 @@ export function reveal(state: GameState, index: number): ActionResult {
   let working = state;
 
   if (working.status === 'awaitingFirstTap') {
-    if (working.tiles[index]!.flagged) return noop(state);
+    if (working.tiles[index]!.mark !== null) return noop(state);
     working = generateInto(working, index);
   }
 
   const target = working.tiles[index]!;
-  if (target.flagged) return noop(state);
+  if (target.mark !== null) return noop(state);
 
   if (target.revealed) {
     if (target.content.kind === 'monster' && target.content.alive) return fight(working, index, []);
@@ -265,7 +266,7 @@ export function useScroll(state: GameState, index: number): ActionResult {
       tile.revealed = true;
       revealed.add(tileIndex);
     }
-    tile.flagged = false;
+    tile.mark = null;
   }
 
   for (const tileIndex of area) {
@@ -317,8 +318,8 @@ export function descend(state: GameState): ActionResult {
   };
 }
 
-/** Toggles a note flag. Revealed tiles cannot be flagged. */
-export function toggleFlag(state: GameState, index: number): ActionResult {
+/** Sets (or clears) a note mark on a hidden tile. Revealed tiles cannot be marked. */
+export function setMark(state: GameState, index: number, mark: TileMark | null): ActionResult {
   if (!isPlayable(state.status) || !isInside(state, index)) {
     return noop(state);
   }
@@ -326,8 +327,15 @@ export function toggleFlag(state: GameState, index: number): ActionResult {
   const tile = state.tiles[index]!;
   if (tile.revealed) return noop(state);
 
+  if (mark !== null && mark !== 'unknown') {
+    const onFloor = getFloorConfig(state.floor).monsters.some((entry) => entry.id === mark);
+    if (!onFloor) return noop(state);
+  }
+
+  if (tile.mark === mark) return { state, events: NO_EVENTS };
+
   const tiles = cloneTiles(state.tiles);
-  tiles[index]!.flagged = !tile.flagged;
+  tiles[index]!.mark = mark;
 
   return { state: { ...state, tiles }, events: NO_EVENTS };
 }

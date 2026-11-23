@@ -1,5 +1,8 @@
 export type MonsterId = 'rat' | 'bat' | 'skeleton' | 'goblin' | 'ghost' | 'ogre' | 'dragon';
 
+/** A player note on a hidden tile: “unknown” or a deduced monster type. */
+export type TileMark = 'unknown' | MonsterId;
+
 export type ItemId = 'gold' | 'potion' | 'shield' | 'scroll' | 'heart' | 'chest';
 
 export type TileContent =
@@ -11,7 +14,7 @@ export type TileContent =
 export interface Tile {
   content: TileContent;
   revealed: boolean;
-  flagged: boolean;
+  mark: TileMark | null;
   adjacentPower: number;
 }
 

@@ -1,5 +1,5 @@
 import { MONSTERS } from '../config';
-import { monsterLegend } from '../game/board';
+import { monsterLegend, remainingPower } from '../game/board';
 import { xpForNextLevel } from '../game/progression';
 import type { GameState, Tile } from '../game/types';
 import { FLAG_SPRITE, ITEM_NAMES, MONSTER_SPRITES, spriteFor } from './sprites';
@@ -12,6 +12,7 @@ const MIN_TILE_SIZE = 24;
 export interface GameViewHandlers {
   onToggleFlagMode: () => void;
   onScroll: () => void;
+  onToggleAssist: () => void;
   onNewRun: () => void;
   onDismissHint: () => void;
 }
@@ -19,18 +20,27 @@ export interface GameViewHandlers {
 export interface GameViewMode {
   flagMode: boolean;
   scrollMode: boolean;
+  assist: boolean;
 }
 
-function describeTile(tile: Tile, row: number, column: number): string {
+function describeTile(
+  tile: Tile,
+  row: number,
+  column: number,
+  shownPower: number,
+  assist: boolean,
+): string {
   const content = tile.content;
 
   if (!tile.revealed) {
-    return tile.flagged
-      ? `Flagged tile, row ${row} column ${column}`
-      : `Hidden tile, row ${row} column ${column}`;
+    if (tile.mark === null) return `Hidden tile, row ${row} column ${column}`;
+    if (tile.mark === 'unknown') return 'Hidden tile, flagged';
+    const definition = MONSTERS[tile.mark];
+    return `Hidden tile, marked as ${definition.name}, power ${definition.power}`;
   }
 
-  const nearby = tile.adjacentPower > 0 ? `, ${tile.adjacentPower} nearby power` : '';
+  const number = assist || shownPower > 0;
+  const nearby = number ? `, ${shownPower} ${assist ? 'remaining' : 'nearby'} power` : '';
 
   switch (content.kind) {
     case 'monster':
@@ -50,9 +60,15 @@ function describeTile(tile: Tile, row: number, column: number): string {
   }
 }
 
-function powerMarkup(tile: Tile): string {
-  if (tile.adjacentPower <= 0) return '';
-  return `<span class="power n${Math.min(tile.adjacentPower, 6)}">${tile.adjacentPower}</span>`;
+function powerMarkup(power: number, assist: boolean): string {
+  if (!assist && power <= 0) return '';
+
+  const classes = ['power'];
+  if (power > 0) classes.push(`n${Math.min(power, 6)}`);
+  if (assist && power === 0) classes.push('assist-zero');
+  if (assist && power < 0) classes.push('assist-negative');
+
+  return `<span class="${classes.join(' ')}">${power}</span>`;
 }
 
 export class GameView {
@@ -76,6 +92,7 @@ export class GameView {
   private readonly goldGroup: HTMLElement;
   private readonly flagButton: HTMLButtonElement;
   private readonly scrollButton: HTMLButtonElement;
+  private readonly assistButton: HTMLButtonElement;
   private buttons: HTMLButtonElement[] = [];
   private cols = 0;
   private rows = 0;
@@ -125,8 +142,9 @@ export class GameView {
         </div>
         <footer class="bottombar">
           <button type="button" class="btn" data-flag-mode aria-pressed="false">🚩 Flag</button>
-          <button type="button" class="btn" data-scroll aria-pressed="false">📜 Scroll ×1</button>
-          <button type="button" class="btn" data-new-run>↻ New run</button>
+          <button type="button" class="btn" data-scroll aria-pressed="false">📜 ×1</button>
+          <button type="button" class="btn" data-assist aria-pressed="false">🎯 Assist</button>
+          <button type="button" class="btn" data-new-run>↻ New</button>
         </footer>
       </div>
     `;
@@ -151,11 +169,13 @@ export class GameView {
     this.goldGroup = root.querySelector<HTMLElement>('[data-gold-group]')!;
     this.flagButton = root.querySelector<HTMLButtonElement>('[data-flag-mode]')!;
     this.scrollButton = root.querySelector<HTMLButtonElement>('[data-scroll]')!;
+    this.assistButton = root.querySelector<HTMLButtonElement>('[data-assist]')!;
     const newRunButton = root.querySelector<HTMLButtonElement>('[data-new-run]')!;
     const hintCloseButton = root.querySelector<HTMLButtonElement>('[data-hint-close]')!;
 
     this.flagButton.addEventListener('click', () => handlers.onToggleFlagMode());
     this.scrollButton.addEventListener('click', () => handlers.onScroll());
+    this.assistButton.addEventListener('click', () => handlers.onToggleAssist());
     newRunButton.addEventListener('click', () => handlers.onNewRun());
     hintCloseButton.addEventListener('click', () => handlers.onDismissHint());
 
@@ -172,14 +192,19 @@ export class GameView {
     this.flagButton.classList.toggle('is-active', mode.flagMode);
     this.flagButton.setAttribute('aria-pressed', String(mode.flagMode));
 
-    this.scrollButton.textContent = mode.scrollMode
-      ? '✕ Cancel scroll'
-      : `📜 Scroll ×${state.player.scrolls}`;
+    this.scrollButton.textContent = mode.scrollMode ? '✕ Cancel' : `📜 ×${state.player.scrolls}`;
     this.scrollButton.classList.toggle('is-active', mode.scrollMode);
     this.scrollButton.setAttribute('aria-pressed', String(mode.scrollMode));
     this.scrollButton.title = mode.scrollMode
       ? 'Cancel scroll targeting'
       : `Scroll of Sight (${state.player.scrolls} in inventory)`;
+
+    this.assistButton.classList.toggle('is-active', mode.assist);
+    this.assistButton.setAttribute('aria-pressed', String(mode.assist));
+    this.assistButton.title = mode.assist
+      ? 'Remaining-power assist on'
+      : 'Remaining-power assist off';
+
     this.board.classList.toggle('is-targeting', mode.scrollMode);
 
     this.renderHud(state);
@@ -194,7 +219,7 @@ export class GameView {
     }
 
     for (let index = 0; index < state.tiles.length; index += 1) {
-      this.paintTile(this.buttons[index]!, state.tiles[index]!, index, state.width);
+      this.paintTile(this.buttons[index]!, state, index, mode.assist);
     }
 
     this.fit();
@@ -202,6 +227,11 @@ export class GameView {
 
   setMessage(text: string): void {
     this.messageEl.textContent = text;
+  }
+
+  /** The button for a tile, used to anchor the mark picker. */
+  tileAt(index: number): HTMLButtonElement | null {
+    return this.buttons[index] ?? null;
   }
 
   /**
@@ -250,17 +280,26 @@ export class GameView {
 
     const items = entries.map((entry) => {
       const name = MONSTERS[entry.monster].name;
-      const label = `${name}, power ${entry.power}, ${entry.remaining} of ${entry.total} undefeated`;
+      const overMarked = entry.marked > entry.remaining;
+      const label =
+        `${name}, power ${entry.power}, ${entry.remaining} of ${entry.total} undefeated` +
+        (entry.marked > 0 ? `, ${entry.marked} marked` : '');
 
       const item = document.createElement('span');
-      item.className = `legend-item${entry.remaining === 0 ? ' is-cleared' : ''}`;
+      item.className =
+        `legend-item${entry.remaining === 0 ? ' is-cleared' : ''}` +
+        `${overMarked ? ' is-overmarked' : ''}`;
       item.setAttribute('role', 'listitem');
       item.setAttribute('aria-label', label);
       item.title = label;
       item.innerHTML =
         `<span class="legend-emoji" aria-hidden="true">${MONSTER_SPRITES[entry.monster]}</span>` +
         `<span class="legend-count">×${entry.remaining}</span>` +
-        `<span class="legend-power">·${entry.power}</span>`;
+        `<span class="legend-power">·${entry.power}</span>` +
+        (entry.marked > 0
+          ? `<span class="legend-marked legend-marked--full">(${entry.marked} marked)</span>` +
+            `<span class="legend-marked legend-marked--short" aria-hidden="true">(${entry.marked})</span>`
+          : '');
       return item;
     });
 
@@ -288,18 +327,36 @@ export class GameView {
     this.board.appendChild(fragment);
   }
 
-  private paintTile(button: HTMLButtonElement, tile: Tile, index: number, width: number): void {
-    const row = Math.floor(index / width) + 1;
-    const column = (index % width) + 1;
+  private paintTile(
+    button: HTMLButtonElement,
+    state: GameState,
+    index: number,
+    assist: boolean,
+  ): void {
+    const tile = state.tiles[index]!;
+    const row = Math.floor(index / state.width) + 1;
+    const column = (index % state.width) + 1;
     const classes = ['tile'];
+    let shownPower = 0;
 
     if (!tile.revealed) {
       classes.push('tile--hidden');
-      if (tile.flagged) {
-        classes.push('tile--flagged');
-        button.innerHTML = `<span class="flag">${FLAG_SPRITE}</span>`;
-      } else {
+
+      if (tile.mark === null) {
         button.innerHTML = '';
+      } else {
+        classes.push('tile--marked');
+        if (tile.mark === 'unknown') {
+          classes.push('tile--marked-unknown');
+          button.innerHTML = `<span class="flag">${FLAG_SPRITE}</span>`;
+        } else {
+          classes.push('tile--marked-monster');
+          const definition = MONSTERS[tile.mark];
+          button.innerHTML =
+            `<span class="sprite mark-sprite" aria-hidden="true">${MONSTER_SPRITES[tile.mark]}</span>` +
+            `<span class="power mark-power">${definition.power}</span>` +
+            `<span class="mark-flag" aria-hidden="true">${FLAG_SPRITE}</span>`;
+        }
       }
     } else {
       const content = tile.content;
@@ -314,12 +371,16 @@ export class GameView {
         if (content.kind === 'monster' && !content.alive) classes.push('tile--defeated');
       }
 
+      shownPower = assist
+        ? remainingPower(state.tiles, index, state.width, state.height)
+        : tile.adjacentPower;
+
       const sprite = collected ? null : spriteFor(content);
-      button.innerHTML = `${sprite ? `<span class="sprite">${sprite}</span>` : ''}${powerMarkup(tile)}`;
+      button.innerHTML = `${sprite ? `<span class="sprite">${sprite}</span>` : ''}${powerMarkup(shownPower, assist)}`;
     }
 
     button.className = classes.join(' ');
-    button.setAttribute('aria-label', describeTile(tile, row, column));
+    button.setAttribute('aria-label', describeTile(tile, row, column, shownPower, assist));
   }
 
   /** Sizes tiles to the largest square that fits both dimensions, no scrolling. */

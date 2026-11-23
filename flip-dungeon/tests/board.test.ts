@@ -7,12 +7,13 @@ import {
   getNeighbours,
   makeTile,
   monsterLegend,
+  remainingPower,
 } from '../src/game/board';
 import { generateFloor } from '../src/game/generate';
 import type { MonsterId, Tile, TileContent } from '../src/game/types';
 
 function tile(content: TileContent = { kind: 'empty' }, adjacentPower = 0): Tile {
-  return { content, revealed: false, flagged: false, adjacentPower };
+  return { content, revealed: false, mark: null, adjacentPower };
 }
 
 describe('getNeighbours', () => {
@@ -63,7 +64,7 @@ describe('computeAdjacentPower', () => {
 describe('cascadeReveal', () => {
   /**
    * 0 = revealed zero tile (start), 1 = numbered empty, 2..5 = other,
-   * m = monster (power 1), x = flagged, i = item
+   * m = monster (power 1), x = marked, i = item
    */
   function makeBoard(): Tile[] {
     const tiles = Array.from({ length: 9 }, () => tile());
@@ -72,7 +73,7 @@ describe('cascadeReveal', () => {
     tiles[2] = tile({ kind: 'empty' }, 1);
     tiles[4] = tile({ kind: 'monster', monster: 'rat', power: 1, alive: true });
     tiles[5] = tile({ kind: 'item', item: 'potion', collected: false });
-    tiles[6] = { ...tile(), flagged: true };
+    tiles[6] = { ...tile(), mark: 'unknown' };
     return tiles;
   }
 
@@ -85,12 +86,12 @@ describe('cascadeReveal', () => {
     expect(tiles[2]!.revealed).toBe(false); // behind a numbered tile
   });
 
-  it('never reveals monsters or flagged tiles', () => {
+  it('never reveals monsters or marked tiles', () => {
     const tiles = makeBoard();
     cascadeReveal(tiles, 3, 3, 0);
 
     expect(tiles[4]!.revealed).toBe(false); // monster
-    expect(tiles[6]!.revealed).toBe(false); // flagged
+    expect(tiles[6]!.revealed).toBe(false); // marked
   });
 
   it('reveals items and stairs along the way but never monsters', () => {
@@ -136,9 +137,57 @@ describe('makeTile', () => {
     expect(makeTile()).toEqual({
       content: { kind: 'empty' },
       revealed: false,
-      flagged: false,
+      mark: null,
       adjacentPower: 0,
     });
+  });
+});
+
+describe('remainingPower', () => {
+  it('returns the adjacent power when nothing is revealed or marked', () => {
+    const tiles = Array.from({ length: 9 }, () => tile());
+    tiles[4] = tile({ kind: 'empty' }, 12);
+    expect(remainingPower(tiles, 4, 3, 3)).toBe(12);
+  });
+
+  it('subtracts adjacent revealed monsters, alive or defeated', () => {
+    const tiles = Array.from({ length: 9 }, () => tile());
+    tiles[4] = tile({ kind: 'empty' }, 10);
+    tiles[0] = {
+      ...tile({ kind: 'monster', monster: 'goblin', power: 4, alive: true }),
+      revealed: true,
+    };
+    tiles[8] = {
+      ...tile({ kind: 'monster', monster: 'ghost', power: 5, alive: false }),
+      revealed: true,
+    };
+
+    expect(remainingPower(tiles, 4, 3, 3)).toBe(1);
+  });
+
+  it('subtracts monster marks but not unknown marks', () => {
+    const tiles = Array.from({ length: 9 }, () => tile());
+    tiles[4] = tile({ kind: 'empty' }, 10);
+    tiles[2] = { ...tile(), mark: 'bat' };
+    tiles[6] = { ...tile(), mark: 'ghost' };
+    tiles[0] = { ...tile(), mark: 'unknown' };
+
+    expect(remainingPower(tiles, 4, 3, 3)).toBe(3);
+  });
+
+  it('dims at zero and goes negative for a wrong mark', () => {
+    const zero = Array.from({ length: 9 }, () => tile());
+    zero[4] = tile({ kind: 'empty' }, 4);
+    zero[0] = {
+      ...tile({ kind: 'monster', monster: 'goblin', power: 4, alive: true }),
+      revealed: true,
+    };
+    expect(remainingPower(zero, 4, 3, 3)).toBe(0);
+
+    const negative = Array.from({ length: 9 }, () => tile());
+    negative[4] = tile({ kind: 'empty' }, 3);
+    negative[2] = { ...tile(), mark: 'ghost' };
+    expect(remainingPower(negative, 4, 3, 3)).toBe(-2);
   });
 });
 
@@ -167,8 +216,8 @@ describe('monsterLegend', () => {
     ];
 
     expect(monsterLegend(tiles)).toEqual([
-      { monster: 'rat', power: 1, total: 3, remaining: 2 },
-      { monster: 'bat', power: 2, total: 1, remaining: 1 },
+      { monster: 'rat', power: 1, total: 3, remaining: 2, marked: 0 },
+      { monster: 'bat', power: 2, total: 1, remaining: 1, marked: 0 },
     ]);
   });
 
@@ -176,8 +225,8 @@ describe('monsterLegend', () => {
     const tiles = [monsterTile('goblin', 4, false), monsterTile('rat', 1)];
 
     expect(monsterLegend(tiles)).toEqual([
-      { monster: 'rat', power: 1, total: 1, remaining: 1 },
-      { monster: 'goblin', power: 4, total: 1, remaining: 0 },
+      { monster: 'rat', power: 1, total: 1, remaining: 1, marked: 0 },
+      { monster: 'goblin', power: 4, total: 1, remaining: 0, marked: 0 },
     ]);
   });
 
@@ -194,6 +243,22 @@ describe('monsterLegend', () => {
       'skeleton',
       'ghost',
       'ogre',
+    ]);
+  });
+
+  it('counts monster marks per type and ignores unknown marks', () => {
+    const tiles = [
+      monsterTile('rat', 1),
+      monsterTile('bat', 2),
+      { ...tile(), mark: 'rat' as const },
+      { ...tile(), mark: 'rat' as const },
+      { ...tile(), mark: 'bat' as const },
+      { ...tile(), mark: 'unknown' as const },
+    ];
+
+    expect(monsterLegend(tiles)).toEqual([
+      { monster: 'rat', power: 1, total: 1, remaining: 1, marked: 2 },
+      { monster: 'bat', power: 2, total: 1, remaining: 1, marked: 1 },
     ]);
   });
 

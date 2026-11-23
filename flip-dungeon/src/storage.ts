@@ -2,9 +2,13 @@ const SETTINGS_KEY = 'flipdungeon.settings';
 
 export interface Settings {
   hintDismissed: boolean;
+  remainingPowerAssist: boolean;
 }
 
-const DEFAULT_SETTINGS: Settings = { hintDismissed: false };
+const DEFAULT_SETTINGS: Settings = {
+  hintDismissed: false,
+  remainingPowerAssist: false,
+};
 
 function readSettings(): Settings {
   try {
@@ -14,10 +18,11 @@ function readSettings(): Settings {
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== 'object' || parsed === null) return { ...DEFAULT_SETTINGS };
 
-    const hintDismissed =
-      'hintDismissed' in parsed && (parsed as { hintDismissed?: unknown }).hintDismissed === true;
-
-    return { hintDismissed };
+    const values = parsed as { hintDismissed?: unknown; remainingPowerAssist?: unknown };
+    return {
+      hintDismissed: values.hintDismissed === true,
+      remainingPowerAssist: values.remainingPowerAssist === true,
+    };
   } catch {
     // Storage can throw in private browsing or when disabled.
     return { ...DEFAULT_SETTINGS };
@@ -28,7 +33,7 @@ function writeSettings(settings: Settings): void {
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
   } catch {
-    // Not fatal: the hint simply shows again next session.
+    // Not fatal: the setting simply does not persist next session.
   }
 }
 
@@ -38,4 +43,12 @@ export function isHintDismissed(): boolean {
 
 export function dismissHint(): void {
   writeSettings({ ...readSettings(), hintDismissed: true });
+}
+
+export function isAssistEnabled(): boolean {
+  return readSettings().remainingPowerAssist;
+}
+
+export function setAssistEnabled(enabled: boolean): void {
+  writeSettings({ ...readSettings(), remainingPowerAssist: enabled });
 }

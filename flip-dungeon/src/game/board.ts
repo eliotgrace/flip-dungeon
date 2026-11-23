@@ -1,7 +1,8 @@
+import { MONSTERS } from '../config';
 import type { MonsterId, Tile, TileContent } from './types';
 
 export function makeTile(content: TileContent = { kind: 'empty' }): Tile {
-  return { content, revealed: false, flagged: false, adjacentPower: 0 };
+  return { content, revealed: false, mark: null, adjacentPower: 0 };
 }
 
 export function blankTiles(count: number): Tile[] {
@@ -68,7 +69,7 @@ export function computeAdjacentPower(tiles: Tile[], width: number, height: numbe
 
 /**
  * Flood-fills out from a revealed empty tile whose adjacent power is 0 (§2.2).
- * Reveals hidden, unflagged neighbours; only continues through further empty
+ * Reveals hidden, unmarked neighbours; only continues through further empty
  * zero-power tiles. Never reveals monsters. Mutates the given tiles and returns
  * the newly revealed indices (excluding `from`, which must already be revealed).
  */ export function cascadeReveal(
@@ -87,7 +88,7 @@ export function computeAdjacentPower(tiles: Tile[], width: number, height: numbe
 
     for (const neighbourIndex of getNeighbours(index, width, height)) {
       const neighbour = tiles[neighbourIndex]!;
-      if (neighbour.revealed || neighbour.flagged) continue;
+      if (neighbour.revealed || neighbour.mark !== null) continue;
       if (neighbour.content.kind === 'monster') continue;
 
       neighbour.revealed = true;
@@ -109,12 +110,15 @@ export interface MonsterLegendEntry {
   total: number;
   /** Monsters of this type that are still alive. */
   remaining: number;
+  /** Hidden tiles marked with this monster type. */
+  marked: number;
 }
 
 /**
  * Summarises the monsters present on the floor for the HUD legend: one entry
- * per type, with how many are still undefeated. Sorted weakest first. Types
- * whose monsters are all defeated stay in the list with `remaining: 0`.
+ * per type, with how many are still undefeated and how many hidden tiles are
+ * marked as that type. Types whose monsters are all defeated stay in the list
+ * with `remaining: 0`. Sorted weakest first.
  */
 export function monsterLegend(tiles: readonly Tile[]): MonsterLegendEntry[] {
   const byType = new Map<MonsterId, MonsterLegendEntry>();
@@ -133,9 +137,42 @@ export function monsterLegend(tiles: readonly Tile[]): MonsterLegendEntry[] {
         power: content.power,
         total: 1,
         remaining: content.alive ? 1 : 0,
+        marked: 0,
       });
     }
   }
 
+  for (const tile of tiles) {
+    if (tile.revealed || tile.mark === null || tile.mark === 'unknown') continue;
+    const entry = byType.get(tile.mark);
+    if (entry) entry.marked += 1;
+  }
+
   return [...byType.values()].sort((a, b) => a.power - b.power);
+}
+
+/**
+ * Remaining monster power around a revealed tile (§2.10 assist):
+ * adjacent power minus adjacent revealed monsters (alive or defeated) and
+ * adjacent monster marks. Negative when a mark is wrong.
+ */
+export function remainingPower(
+  tiles: readonly Tile[],
+  index: number,
+  width: number,
+  height: number,
+): number {
+  const tile = tiles[index]!;
+  let value = tile.adjacentPower;
+
+  for (const neighbourIndex of getNeighbours(index, width, height)) {
+    const neighbour = tiles[neighbourIndex]!;
+    if (neighbour.revealed && neighbour.content.kind === 'monster') {
+      value -= neighbour.content.power;
+    } else if (!neighbour.revealed && neighbour.mark !== null && neighbour.mark !== 'unknown') {
+      value -= MONSTERS[neighbour.mark].power;
+    }
+  }
+
+  return value;
 }

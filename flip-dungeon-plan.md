@@ -19,16 +19,16 @@
 ### 2.1 The board
 - Each floor is a rectangular grid of tiles (size per floor in §4.2).
 - Every tile has exactly one **content**: `empty`, `monster`, `item`, or `stairs`.
-- Each tile starts **hidden**. Hidden tiles can be **flagged** by the player (a note only, like Minesweeper).
+- Each tile starts **hidden**. Hidden tiles can be **marked** by the player (a note only, like Minesweeper).
 - Every tile has a precomputed **adjacent power**: the sum of the `power` of all monsters in its 8 neighbours (static, computed at generation; it does not change when monsters die).
 - The HUD shows a **monster legend** for the current floor: one compact entry per monster type present, with its power and how many are still undefeated — e.g. `🐀×4 ·1 🦇×2 ·2`. Types with none left stay listed (faded, `×0`) so the numbers remain readable.
 - First-time players see a **dismissible hint** explaining the adjacency numbers ("Numbers show the total power of nearby monsters. Rats = 1, Bats = 2…"). It is shown once; dismissing it is remembered in settings.
 
 ### 2.2 Revealing tiles
-- Tapping a **hidden, unflagged** tile reveals it.
-- Tapping a **flagged** tile does nothing (protects against mis-taps). The player must unflag first.
+- Tapping a **hidden, unmarked** tile reveals it.
+- Tapping a **marked** tile does nothing (protects against mis-taps). The player must clear the mark first.
 - **First reveal of each floor is always safe:** the board is generated *after* the first tap, guaranteeing that the tapped tile is `empty` and none of its 8 neighbours contain a monster (so it has adjacent power 0 and cascades).
-- **Cascade (flood fill):** if a revealed tile is `empty` with adjacent power `0`, automatically reveal all its unflagged hidden neighbours, recursively continuing through further `empty`/`0` tiles. Cascades can reveal items and stairs (they are revealed, not collected). Cascades never reveal monsters (guaranteed by the 0 rule).
+- **Cascade (flood fill):** if a revealed tile is `empty` with adjacent power `0`, automatically reveal all its unmarked hidden neighbours, recursively continuing through further `empty`/`0` tiles. Cascades can reveal items and stairs (they are revealed, not collected). Cascades never reveal monsters (guaranteed by the 0 rule).
 - Revealed deduction numbers are full-size and colour-coded in the centre (blank when 0), except on uncollected items, live monsters and stairs, which keep their icon centred and show the number as a larger, high-contrast corner badge (about 40% of the main number size, minimum 12px).
 - A collected item tile renders exactly like an empty tile (no icon or tint). On a defeated monster the monster emoji sits full-size and faded (greyscale, ~28% opacity) behind the number, which stays full-size, colour-coded and centred (hidden when 0).
 - Accessibility labels include the deduction number, e.g. "Empty, 4 nearby power" or "Defeated bat, 10 nearby power".
@@ -58,12 +58,12 @@ Tapping a potion while at full HP does nothing: it stays on the board and is not
 
 ### 2.5 Using a scroll
 - An inventory button shows scroll count. Tapping it enters **scroll targeting mode** (clear visual state, cancel button). The next tile tap applies the scroll. Cascades still apply from every revealed `0` empty tile in the area.
-- The scroll reveals flagged tiles too, clearing the flag; flags only protect against ordinary taps and cascades.
+- The scroll reveals marked tiles too, clearing the mark; marks only protect against ordinary taps and cascades.
 - The scroll is only consumed when its 3×3 area contains at least one hidden tile. Otherwise targeting mode stays active and the player is told "Nothing hidden there".
 
 ### 2.6 Stairs & floor progression
 - Revealing the stairs shows them. Tapping revealed stairs → confirm dialog ("Descend to floor N+1?") → floor summary → **shop** (§2.8) → next floor.
-- **Clear bonus:** if every non-monster tile is revealed when descending, award +5 gold and show "Floor cleared!". Monsters — hidden, flagged, alive or defeated — never block the bonus, and items only need to be revealed, not collected.
+- **Clear bonus:** if every non-monster tile is revealed when descending, award +5 gold and show "Floor cleared!". Monsters — hidden, marked, alive or defeated — never block the bonus, and items only need to be revealed, not collected.
 - Descending requires the stairs to be revealed; floor 10 has no stairs.
 
 ### 2.7 XP and levelling
@@ -84,9 +84,13 @@ A simple screen with 3–4 offers and a "Continue" button.
 - **Win:** floor 10 contains the **Dragon** (power 9) and the stairs are replaced by a treasure chest that only appears after the Dragon is defeated. Opening it wins the run.
 - **Lose:** HP reaches 0. Show the run summary: floor reached, level, gold, monsters slain, cause of death.
 
-### 2.10 Flagging
-- **Mobile:** long-press (~400 ms) toggles a flag, with a light haptic if available (`navigator.vibrate`, which isn't supported on iOS — fail silently). There is also a **Flag mode toggle button** in the HUD; while on, a tap toggles the flag instead of revealing.
-- **Desktop:** right-click toggles the flag (suppress the context menu on the board). Left-click reveals.
+### 2.10 Marking (flags with monster values)
+- A hidden tile can hold a **mark**: `null`, `'unknown'`, or a `MonsterId` present on the floor. Marked tiles behave like Minesweeper flags: taps are ignored, cascades skip them, and a Scroll of Sight reveals them and clears the mark. Marks are part of the run state and are saved with the run.
+- **Mark picker:** long-press (~400 ms, light haptic if available), right-click, or a tap in **Flag mode** opens a popover anchored to the tile. It offers 🚩 unknown, one button per monster type on the current floor (emoji + power, in legend order), and ✕ clear. Buttons are at least 44×44 px, the current mark is highlighted, and the popover is clamped fully on screen. It closes on an outside tap or Escape.
+- **Desktop shortcuts:** with a tile hovered or keyboard-focused, keys 1–9 set the monster with that power (if present on the floor), F sets unknown, and 0 or Backspace clears.
+- **Rendering:** a monster mark keeps the hidden-tile background, shows the monster emoji faded, its power as a large number in the mark colour, and a small 🚩 in the corner. An unknown mark looks like the old flag. ARIA labels read "Hidden tile, marked as Ghost, power 5" or "Hidden tile, flagged".
+- **Legend:** append `(n marked)` per type and highlight a type when more are marked than remain (a wrong-mark warning).
+- **Remaining-power assist (setting, off by default):** when on, every revealed number shows its adjacent power minus adjacent revealed monsters (alive or defeated) and adjacent monster marks. At 0 the number dims; a negative result is shown in red. The toggle sits in the bottom bar for now and is saved in settings.
 - Flag mode and scroll targeting are mutually exclusive: enabling one cancels the other.
 
 ---
@@ -159,10 +163,11 @@ Use a **seeded PRNG** (e.g. mulberry32) so runs are reproducible from a seed. St
 1. **Title screen:** game name, "New Run", "Continue" (only if a saved run exists), best result ("Best: Floor 7, Level 5"), short "How to play".
 2. **Game screen** (portrait-first layout):
    - **Top HUD:** ❤️ HP/Max (with a bar), 🛡️ shield, ⭐ level + XP bar, 💰 gold, floor number.
-   - **Monster legend:** a compact row under the HUD listing every monster type on the floor — emoji, remaining count and power (`🐀×4 ·1 🦇×2 ·2`). Hidden until the floor is generated; a fully defeated type stays listed, faded with a struck-through `×0`. Accessible labels read "Rat, power 1, 2 of 3 undefeated".
+   - **Monster legend:** a compact row under the HUD listing every monster type on the floor — emoji, remaining count, power and marked count (`🐀×4 ·1 (2 marked) 🦇×2 ·2`). Hidden until the floor is generated; a fully defeated type stays listed, faded with a struck-through `×0`. A type is highlighted when more tiles are marked than monsters remain. On narrow screens the marked suffix compacts to `(2)` so the legend stays one line; the accessible label keeps the full "2 marked" wording.
+   - **Mark picker:** long-press, right-click or a Flag-mode tap opens a small popover on the tile with 🚩 unknown, the floor's monsters (emoji + power) and ✕ clear. 44 px buttons, current mark highlighted, fully on screen, closes on outside tap or Escape.
    - **First-play hint:** a dismissible banner ("Numbers show the total power of nearby monsters. Rats = 1, Bats = 2…") with an × button. It replaces the message line while visible so the board keeps its size on a 360×640 screen, and is dismissed by × or by the first reveal; dismissal is remembered in settings.
-   - **Board:** centred, as large as the viewport allows, square tiles.
-   - **Bottom bar:** 🚩 Flag mode toggle, 📜 Scroll (count), ⚙️ menu (restart / quit to title / sound toggle).
+   - **Board:** centred, as large as the viewport allows, square tiles. Marked tiles keep the hidden background and show the mark (see §2.10).
+   - **Bottom bar:** 🚩 Flag mode toggle, 📜 Scroll (count), 🎯 Remaining-power assist toggle, ↻ New run. The assist toggle is a stand-in for the M3 settings menu.
    - **Message line:** short feedback ("A Bat bit you for 2!", "+3 gold", "Level up!").
 3. **Floor summary → Shop screen.**
 4. **Game Over screen** and **Victory screen** with run stats and "Play again".
@@ -172,6 +177,8 @@ Use a **seeded PRNG** (e.g. mulberry32) so runs are reproducible from a seed. St
 - Screen/tile shake and red flash when damaged; green flash on heal; gold sparkle on level up.
 - Number colours like classic Minesweeper (1 blue, 2 green, 3 red, 4 navy, 5 maroon, 6+ teal/black). Ensure good contrast.
 - **Tile layout:** deduction numbers are full-size and colour-coded in the centre. Uncollected items, live monsters and stairs keep the icon centred with a larger, high-contrast corner badge (about 40% of the main number size, minimum 12px); defeated monsters show a full-size faded emoji (greyscale, ~28% opacity) behind the centred number, and collected items render like empty tiles with no icon or tint.
+- **Marks:** a monster mark is a hidden tile with the monster emoji faded behind its power in the mark colour and a small 🚩 in the corner; unknown marks use the classic flag look.
+- **Assist numbers:** with the remaining-power assist on, 0 is dimmed and negative values are red; otherwise numbers use the classic colour ramp.
 - Respect `prefers-reduced-motion` (disable shakes/flips).
 
 ### Art
@@ -200,7 +207,7 @@ Use a **seeded PRNG** (e.g. mulberry32) so runs are reproducible from a seed. St
 ### 7.1 Principles
 - **Game logic is pure:** functions take a state plus an action and return a new state plus a list of **events** (e.g. `{type:'damaged', amount:2}`). No DOM, no `Math.random` (use the seeded RNG), no timers.
 - **The UI layer** renders from state and plays animations/sounds from events.
-- **Input is device-agnostic:** touch, mouse and keyboard all map to the same actions (`reveal(i)`, `toggleFlag(i)`, `useScroll(i)`, `collect(i)`, `descend()`, `buy(offerId)`).
+- **Input is device-agnostic:** touch, mouse and keyboard all map to the same actions (`reveal(i)`, `setMark(i, mark)`, `useScroll(i)`, `collect(i)`, `descend()`, `buy(offerId)`).
 - **One tap, one resolver:** a tile tap calls `reveal(i)`, which reveals a hidden tile (fighting a monster immediately), fights a revealed live monster, or collects a revealed item. The smaller actions remain available for tests and future UI.
 
 ### 7.2 Folder structure
@@ -219,7 +226,7 @@ flip-dungeon/
 │  │  ├─ rng.ts       # seeded PRNG
 │  │  ├─ generate.ts  # floor generation
 │  │  ├─ board.ts     # neighbours, adjacency, cascade
-│  │  ├─ actions.ts   # reveal, flag, collect, scroll, descend, buy
+│  │  ├─ actions.ts   # reveal, mark, collect, scroll, descend, buy
 │  │  └─ progression.ts # xp/levels, shop offers, win/lose
 │  ├─ ui/
 │  │  ├─ render.ts    # board + HUD rendering
@@ -240,6 +247,7 @@ flip-dungeon/
 ### 7.3 Core types (guide; adjust as needed)
 ```ts
 type MonsterId = 'rat' | 'bat' | 'skeleton' | 'goblin' | 'ghost' | 'ogre' | 'dragon';
+type TileMark = 'unknown' | MonsterId;
 type ItemId = 'gold' | 'potion' | 'shield' | 'scroll' | 'heart' | 'chest';
 
 type TileContent =
@@ -251,7 +259,7 @@ type TileContent =
 interface Tile {
   content: TileContent;
   revealed: boolean;
-  flagged: boolean;
+  mark: TileMark | null;
   adjacentPower: number;
 }
 
@@ -285,7 +293,7 @@ type GameEvent =
 ### 7.4 Persistence (`localStorage`)
 - `flipdungeon.run`: the current `GameState`, saved after **every** action so closing the tab never loses progress. Cleared on death/victory.
 - `flipdungeon.best`: best floor/level/gold, and total runs/wins.
-- `flipdungeon.settings`: sound on/off, reduced motion override.
+- `flipdungeon.settings`: sound on/off, reduced motion override, remaining-power assist.
 - Wrap all storage access in try/catch (private browsing can throw). Include `version`, and discard incompatible saves gracefully.
 - Note: saves are per device/browser. Cross-device sync is out of scope.
 
@@ -299,7 +307,7 @@ type GameEvent =
 - Respect safe areas: `padding: env(safe-area-inset-*)`.
 - Prevent unwanted gestures on the game screen: `touch-action: manipulation` (no double-tap zoom), `overscroll-behavior: none` (no pull-to-refresh), `user-select: none` and `-webkit-touch-callout: none` on tiles (no long-press callout/selection).
 - Use **Pointer Events** (`pointerdown`/`pointerup`) for unified mouse/touch input. A long-press must cancel if the pointer moves more than ~10 px, and must not also trigger a reveal.
-- Desktop: right-click flags, `contextmenu` is prevented on the board only. Optional keyboard support: arrow keys move a focus cursor, Space/Enter reveals, F flags, S uses a scroll.
+- Desktop: right-click opens the mark picker, `contextmenu` is prevented on the board only. Optional keyboard support: arrow keys move a focus cursor, Space/Enter reveals, number keys mark the hovered/focused tile with the matching power, F marks unknown, 0/Backspace clears, S uses a scroll.
 - Desktop layout: centre the game in a max-width column (~520 px). It may grow tiles larger on big screens, up to a sensible cap.
 - Works in landscape on phones (the board may shrink, and the HUD can move to the side), but portrait is the primary layout.
 - Accessibility: tiles are buttons with `aria-label`s ("Hidden tile, row 2 column 3", "Defeated bat, 10 nearby power"). Colour is never the only signal.
@@ -315,10 +323,10 @@ type GameEvent =
 - **Done when:** `npm run dev` shows a placeholder page; `npm run test` runs a sample test; `npm run build` succeeds.
 
 ### Milestone 1: The board (pure Minesweeper core)
-- Seeded RNG, floor generation (§4.3) using floor 1 from the config, adjacency computation, reveal, cascade, flagging.
-- Render the grid with CSS Grid; tap/click to reveal, right-click / long-press / flag mode to flag.
+- Seeded RNG, floor generation (§4.3) using floor 1 from the config, adjacency computation, reveal, cascade, marking.
+- Render the grid with CSS Grid; tap/click to reveal, right-click / long-press / flag mode to mark.
 - Revealing a monster for now just shows it (no combat yet).
-- **Tests:** same seed gives the same board; first tap always yields a 0-tile cascade; adjacency sums are correct; cascade stops at numbered tiles and never reveals monsters or flagged tiles; exact content counts match the config.
+- **Tests:** same seed gives the same board; first tap always yields a 0-tile cascade; adjacency sums are correct; cascade stops at numbered tiles and never reveals monsters or marked tiles; exact content counts match the config.
 - **Done when:** you can play a "board-clearing" Minesweeper-like game on phone and desktop, and the board fits the screen at 360×640 without scrolling.
 
 ### Milestone 2: Combat, items, progression
@@ -348,9 +356,9 @@ type GameEvent =
 
 ## 10. Testing Checklist (manual, every milestone from 1 onward)
 
-- [ ] iPhone Safari (portrait + landscape): taps, long-press flag, no zoom, no pull-to-refresh, no text-selection callout, safe areas respected.
-- [ ] Android Chrome: same as above, plus haptic on flag.
-- [ ] Desktop Chrome/Firefox/Safari/Edge: left-click reveal, right-click flag (no context menu), window resizing re-fits the board.
+- [ ] iPhone Safari (portrait + landscape): taps, long-press mark picker, no zoom, no pull-to-refresh, no text-selection callout, safe areas respected.
+- [ ] Android Chrome: same as above, plus haptic on marking.
+- [ ] Desktop Chrome/Firefox/Safari/Edge: left-click reveal, right-click mark picker (no context menu), number/F/0 shortcuts, window resizing re-fits the board.
 - [ ] Small screen (360×640) and large screen (1920×1080): board fits without scrolling and tiles are ≥44 px on mobile.
 - [ ] Refresh mid-run resumes correctly (from M4).
 - [ ] Use Chrome DevTools device emulation during development, but always confirm on a **real phone** too (run `npm run dev -- --host` and open the LAN URL on the phone).

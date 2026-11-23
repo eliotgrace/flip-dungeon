@@ -17,7 +17,7 @@ function player(overrides: Partial<Player> = {}): Player {
 }
 
 function tile(content: TileContent, revealed = false): Tile {
-  return { content, revealed, flagged: false, adjacentPower: 0 };
+  return { content, revealed, mark: null, adjacentPower: 0 };
 }
 
 describe('xpForNextLevel', () => {
@@ -100,19 +100,19 @@ describe('isFloorCleared', () => {
     expect(isFloorCleared([deadRat])).toBe(true);
   });
 
-  it('never lets hidden monsters block the bonus, even when flagged', () => {
+  it('never lets hidden monsters block the bonus, marked or not', () => {
     const hiddenRat = tile({ kind: 'monster', monster: 'rat', power: 1, alive: true }, false);
-    const flaggedBat = {
+    const markedBat = {
       ...tile({ kind: 'monster', monster: 'bat', power: 2, alive: true }, false),
-      flagged: true,
+      mark: 'unknown' as const,
     };
-    const flaggedDeadGoblin = {
+    const markedDeadGoblin = {
       ...tile({ kind: 'monster', monster: 'goblin', power: 4, alive: false }, false),
-      flagged: true,
+      mark: 'unknown' as const,
     };
 
     expect(
-      isFloorCleared([hiddenRat, flaggedBat, flaggedDeadGoblin, tile({ kind: 'stairs' }, true)]),
+      isFloorCleared([hiddenRat, markedBat, markedDeadGoblin, tile({ kind: 'stairs' }, true)]),
     ).toBe(true);
   });
 });

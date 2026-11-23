@@ -99,7 +99,7 @@ function hiddenIndices(state: GameState): number[] {
   const hidden: number[] = [];
   for (let index = 0; index < state.tiles.length; index += 1) {
     const tile = state.tiles[index]!;
-    if (!tile.revealed && !tile.flagged) hidden.push(index);
+    if (!tile.revealed && tile.mark === null) hidden.push(index);
   }
   return hidden;
 }
@@ -128,7 +128,7 @@ function findCollectableItem(state: GameState): number {
   return best;
 }
 
-/** Hidden, unflagged tiles touching the revealed area. */
+/** Hidden, unmarked tiles touching the revealed area. */
 function frontierIndices(state: GameState): number[] {
   const seen = new Set<number>();
 
@@ -136,7 +136,7 @@ function frontierIndices(state: GameState): number[] {
     if (!state.tiles[index]!.revealed) continue;
     for (const neighbour of getNeighbours(index, state.width, state.height)) {
       const tile = state.tiles[neighbour]!;
-      if (tile.revealed || tile.flagged) continue;
+      if (tile.revealed || tile.mark !== null) continue;
       seen.add(neighbour);
     }
   }
@@ -161,7 +161,7 @@ function safePathFirstStep(state: GameState, target: number, starts: number[]): 
     for (const neighbour of getNeighbours(node, state.width, state.height)) {
       if (seen.has(neighbour)) continue;
       const tile = state.tiles[neighbour]!;
-      if (tile.revealed || tile.flagged) continue;
+      if (tile.revealed || tile.mark !== null) continue;
       if (tile.content.kind === 'monster') continue;
 
       seen.add(neighbour);
@@ -242,7 +242,7 @@ function chooseScrollTarget(state: GameState): number {
     let score = 0;
     for (const areaIndex of getArea(index, state.width, state.height, SCROLL_RADIUS)) {
       const tile = state.tiles[areaIndex]!;
-      if (tile.revealed || tile.flagged) continue;
+      if (tile.revealed || tile.mark !== null) continue;
       if (tile.content.kind !== 'monster') score += 1;
       if (tile.content.kind === 'stairs') score += 100;
     }
