@@ -1361,6 +1361,67 @@ body {
   opacity: 0.75;
 }
 
+/* ---------- PWA update prompt ---------- */
+
+.pwa-update {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 8px);
+  left: 50%;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100vw - 24px);
+  padding: 4px;
+  border: 1px solid var(--panel-border);
+  border-radius: 999px;
+  background: rgba(16, 19, 28, 0.96);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+  transform: translateX(-50%);
+}
+
+.pwa-update-button {
+  all: unset;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: #10131c;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.pwa-update-button:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.pwa-update-dismiss {
+  all: unset;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 1.2rem;
+  line-height: 40px;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.pwa-update-button:focus-visible,
+.pwa-update-dismiss:focus-visible {
+  outline: 2px solid #9fb7ff;
+  outline-offset: 2px;
+}
+
 /* ---------- Motion preferences ---------- */
 
 @media (prefers-reduced-motion: reduce) {

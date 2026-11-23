@@ -231,7 +231,7 @@ Difficulty is a set of modifiers applied on top of the base floor table (§4.2),
 - **Lint/format:** ESLint + Prettier (optional but recommended).
 - **PWA:** `vite-plugin-pwa` (Milestone 6) for install-to-home-screen and offline play.
 - **No UI framework** (no React/Vue). Plain TS modules keep it small.
-- **Hosting:** static build (`dist/`), deployable to GitHub Pages, Netlify or Cloudflare Pages. Set the Vite `base` correctly for GitHub Pages.
+- **Hosting:** static build (`dist/`) on **Cloudflare Pages**, connected to a **private GitHub repository**. Cloudflare Access (Zero Trust free plan) gates production and preview deployments with one-time PIN login and an approved-email allow list. The Vite `base` is `./`, so the same build also works from a subpath if needed.
 
 ---
 
@@ -412,9 +412,12 @@ type GameEvent =
 - **Done when:** the game feels responsive and satisfying; reduced motion disables shake/flip; audio is optional and starts only after interaction.
 
 ### Milestone 6: PWA & deployment
-- `vite-plugin-pwa`: manifest (name, icons 192/512, theme colour, `display: standalone`, portrait orientation), offline caching of the app shell.
-- Deployment instructions in `README.md` for GitHub Pages and Netlify (including the Vite `base` setting).
-- **Done when:** the game can be added to an iPhone/Android home screen, launches full-screen, and works in airplane mode after the first load.
+- `vite-plugin-pwa` with `registerType: 'prompt'`, `injectRegister: false` and a manual `registerSW` call. Manifest: name **Flip Dungeon**, theme/background `#10131c`, `display: standalone`, `orientation: portrait`, 192/512/maskable-512 icons. Workbox precaches the app shell and skips `/cdn-cgi/*` so Cloudflare Access endpoints are never answered with the cached shell.
+- In-app **“Update available — tap to reload”** prompt (`src/ui/pwa.ts`). A new worker waits; the player chooses when to reload. No silent mid-run swap. The run auto-save covers the reload.
+- Production-build hygiene: dev-only `?seed`, `?floor`, `?unlockAll` and the simulator are guarded by `import.meta.env.DEV`; `npm run verify:prod` builds and fails if those strings appear in `dist/`.
+- Privacy: code lives in a **private GitHub repo**; Cloudflare Pages auto-deploys `main`; Cloudflare Access (Zero Trust free plan) protects production and preview hostnames with one-time PIN login and an approved-email policy. No secrets or tokens are committed. `public/robots.txt` and `public/_headers` add noindex/security headers as belt-and-braces.
+- Deployment and player-management instructions live in `README.md`, including the service-worker/Access interaction and how to add/remove allowed emails.
+- **Done when:** the game can be added to an iPhone/Android home screen, launches full-screen, works offline after the first authorized load, and is reachable only through the Access login.
 
 ---
 
@@ -435,6 +438,10 @@ type GameEvent =
 - [ ] Sound starts only after the first tap; the Settings mute toggle stops blips and the choice persists.
 - [ ] Reduced motion follows the OS by default; the Settings System/Reduced/Full override changes flip/shake immediately.
 - [ ] Tall phone (360×800): the board stays top-aligned, tiles grow to the width limit, and the spare space sits above the bottom controls.
+- [ ] PWA: install from the production build on iOS/Android; it launches standalone in portrait and opens offline after the first authorized load.
+- [ ] PWA update: a new deployment shows “Update available — tap to reload”; the app does not reload silently mid-run; tapping reload resumes the saved run.
+- [ ] Access: an approved email receives a one-time PIN and can play; an unapproved email is denied. Production and preview hostnames are both protected.
+- [ ] Production hygiene: `npm run verify:prod` passes and `dist/` contains no `?seed`, `?floor`, `?unlockAll`, `readDevOptions` or `createDevRun` strings.
 - [ ] Use Chrome DevTools device emulation during development, but always confirm on a **real phone** too (run `npm run dev -- --host` and open the LAN URL on the phone).
 
 ---

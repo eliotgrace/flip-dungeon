@@ -32,6 +32,7 @@ import { openHowToPlay } from './ui/howToPlay';
 import { attachBoardInput } from './ui/input';
 import { openMarkPicker, type MarkPickerMonster } from './ui/markPicker';
 import { applyMotionPreference, watchSystemMotion } from './ui/motion';
+import { installPwaUpdatePrompt } from './ui/pwa';
 import { GameView } from './ui/render';
 import { showConfirm, showGameOver, showShop, showTitle, showVictory } from './ui/screens';
 import { openSettings } from './ui/settings';
@@ -780,6 +781,7 @@ class Game {
 const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) throw new Error('Missing #app root element.');
 new Game(app);
+installPwaUpdatePrompt();
 
 /**
  * While the game screen is mounted there is no copyable text, and the mark
