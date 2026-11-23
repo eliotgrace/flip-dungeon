@@ -5,6 +5,9 @@ export type TileMark = 'unknown' | MonsterId;
 
 export type ItemId = 'gold' | 'potion' | 'shield' | 'scroll' | 'heart' | 'chest';
 
+/** Offers available between floors (§2.8). */
+export type ShopOfferId = 'potion' | 'scroll' | 'shield' | 'maxHp';
+
 export type TileContent =
   | { kind: 'empty' }
   | { kind: 'monster'; monster: MonsterId; power: number; alive: boolean }
@@ -33,6 +36,8 @@ export type Status = 'awaitingFirstTap' | 'playing' | 'shop' | 'dead' | 'won';
 export interface RunStats {
   monstersSlain: number;
   goldEarned: number;
+  /** Gold handed to shopkeepers (not loot lost to overflow). */
+  goldSpent: number;
   tilesRevealed: number;
 }
 
@@ -47,6 +52,10 @@ export interface GameState {
   player: Player;
   status: Status;
   stats: RunStats;
+  /** Cumulative stats when the current floor began, for the floor summary. */
+  floorStartStats: RunStats;
+  /** Offers already bought in the current between-floor shop. */
+  shopBought: ShopOfferId[];
   causeOfDeath?: MonsterId;
 }
 
@@ -63,7 +72,10 @@ export type GameEvent =
   | { type: 'collected'; index: number; item: ItemId; amount?: number }
   | { type: 'levelUp'; level: number }
   | { type: 'scrollUsed'; index: number }
+  | { type: 'bought'; offer: ShopOfferId; price: number }
+  | { type: 'shopOpened'; floor: number }
   | { type: 'descended'; floor: number }
+  | { type: 'chestAppeared'; index: number }
   | { type: 'died' }
   | { type: 'floorCleared' }
   | { type: 'won' };

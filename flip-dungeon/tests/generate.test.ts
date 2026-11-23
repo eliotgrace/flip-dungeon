@@ -111,6 +111,7 @@ describe('generateFloor', () => {
     const finalFloor = generateFloor(555, 10, 20);
     expect(countMonster(finalFloor.tiles, 'dragon')).toBe(1);
     expect(countKind(finalFloor.tiles, 'stairs')).toBe(0);
+    expect(countItem(finalFloor.tiles, 'chest')).toBe(0);
   });
 
   it('never puts loot on the start tile, keeps gold at 1-3 and everything uncollected', () => {

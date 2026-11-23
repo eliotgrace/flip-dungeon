@@ -1,5 +1,13 @@
-import { MONSTERS } from '../config';
-import type { GameState } from '../game/types';
+import { CLEAR_BONUS_GOLD, MONSTERS } from '../config';
+import {
+  SHOP_OFFERS,
+  floorGains,
+  isFloorCleared,
+  shopOfferBlockReason,
+  type ShopBlockReason,
+} from '../game/progression';
+import type { GameState, RunStats, ShopOfferId } from '../game/types';
+import { ITEM_SPRITES } from './sprites';
 
 export interface ConfirmOptions {
   title: string;
@@ -7,6 +15,11 @@ export interface ConfirmOptions {
   confirmLabel: string;
   cancelLabel?: string;
   onConfirm: () => void;
+}
+
+export interface EndScreenOptions {
+  onRestart: () => void;
+  onTitle: () => void;
 }
 
 function createOverlay(): HTMLDivElement {
@@ -46,6 +59,42 @@ function createButton(label: string, primary = false): HTMLButtonElement {
   button.className = primary ? 'btn btn-primary' : 'btn';
   button.textContent = label;
   return button;
+}
+
+function appendStats(dialog: HTMLElement, rows: [string, string][]): void {
+  const stats = document.createElement('dl');
+  stats.className = 'stats';
+  for (const [label, value] of rows) {
+    const row = document.createElement('div');
+    const term = document.createElement('dt');
+    term.textContent = label;
+    const detail = document.createElement('dd');
+    detail.textContent = value;
+    row.append(term, detail);
+    stats.appendChild(row);
+  }
+  dialog.appendChild(stats);
+}
+
+function appendSeed(dialog: HTMLElement, state: GameState): void {
+  const seedLine = document.createElement('p');
+  seedLine.className = 'dialog-seed';
+  seedLine.textContent = `Seed #${state.runSeed.toString(36).toUpperCase()}`;
+  seedLine.title = `Run seed ${state.runSeed}`;
+  dialog.appendChild(seedLine);
+}
+
+function runStatRows(state: GameState): [string, string][] {
+  const stats: RunStats = state.stats;
+  return [
+    ['Floor reached', String(state.floor)],
+    ['Level', String(state.player.level)],
+    ['Gold left', String(state.player.gold)],
+    ['Gold earned', String(stats.goldEarned)],
+    ['Gold spent', String(stats.goldSpent)],
+    ['Monsters slain', String(stats.monstersSlain)],
+    ['Tiles revealed', String(stats.tilesRevealed)],
+  ];
 }
 
 /** A small in-page confirmation dialog (used for descending and restarting). */
@@ -91,8 +140,203 @@ export function showConfirm(options: ConfirmOptions): void {
   confirm.focus();
 }
 
+export interface TitleOptions {
+  best: { floor: number; level: number } | null;
+  onNewRun: () => void;
+}
+
+/** Title screen (§5.1). No Continue button until run persistence lands in M4. */
+export function showTitle(root: HTMLElement, options: TitleOptions): void {
+  const best = options.best
+    ? `Best this session: Floor ${options.best.floor}, Level ${options.best.level}`
+    : 'Best this session: —';
+
+  root.innerHTML = `
+    <div class="title-screen">
+      <main class="title-card">
+        <p class="title-kicker">Minesweeper meets a dungeon crawl</p>
+        <h1 class="title-logo"><span aria-hidden="true">⚔️</span> Flip Dungeon</h1>
+        <p class="title-tagline">
+          Flip tiles, read the numbers, fight what you must, and reach floor 10 to slay the Dragon.
+        </p>
+        <button type="button" class="btn btn-primary title-start" data-new-run>New Run</button>
+        <p class="title-best">${best}</p>
+        <section class="howto" aria-labelledby="howto-title">
+          <h2 id="howto-title">How to play</h2>
+          <ol>
+            <li>Tap a tile to flip it. The number is the total power of monsters around it.</li>
+            <li>Tap revealed loot to pick it up. Scrolls reveal a 3×3 area without a fight.</li>
+            <li>Find the stairs, shop between floors, and open the chest after the Dragon falls.</li>
+          </ol>
+        </section>
+      </main>
+    </div>
+  `;
+
+  root.querySelector<HTMLButtonElement>('[data-new-run]')?.addEventListener('click', () => {
+    options.onNewRun();
+  });
+  root.querySelector<HTMLButtonElement>('[data-new-run]')?.focus();
+}
+
+const SHOP_ICONS: Record<ShopOfferId, string> = {
+  potion: ITEM_SPRITES.potion,
+  scroll: ITEM_SPRITES.scroll,
+  shield: ITEM_SPRITES.shield,
+  maxHp: ITEM_SPRITES.heart,
+};
+
+const BLOCK_LABEL: Record<ShopBlockReason, string> = {
+  bought: 'Sold',
+  gold: 'Not enough gold',
+  'full-hp': 'HP is full',
+  'shield-full': 'Shield is full',
+};
+
+export interface ShopOptions {
+  state: GameState;
+  /** Applies a purchase and returns the updated state. */
+  onBuy: (offerId: ShopOfferId) => GameState;
+  onContinue: () => void;
+}
+
+/**
+ * Between-floor summary and shop (§2.6, §2.8). The floor summary and offers
+ * share one compact screen so mobile players get one clear decision point.
+ */
+export function showShop(options: ShopOptions): void {
+  const overlay = createOverlay();
+  overlay.classList.add('shop-overlay');
+
+  const dialog = document.createElement('div');
+  dialog.className = 'dialog shop';
+  dialog.setAttribute('role', 'dialog');
+  dialog.setAttribute('aria-modal', 'true');
+  dialog.setAttribute('aria-labelledby', 'shop-title');
+  overlay.appendChild(dialog);
+
+  let state = options.state;
+  let purchaseMessage = '';
+
+  const render = (focusShop = false): void => {
+    const gains = floorGains(state);
+    const cleared = isFloorCleared(state.tiles);
+    const nextFloor = state.floor + 1;
+
+    dialog.innerHTML = `
+      <h2 id="shop-title">Floor ${state.floor} ${cleared ? 'cleared' : 'complete'}</h2>
+      <p class="shop-sub">
+        ${
+          cleared ? `Clear bonus: +${CLEAR_BONUS_GOLD} gold. ` : 'The stairs are behind you. '
+        }Catch your breath, then descend to floor ${nextFloor}.
+      </p>
+      <dl class="stats shop-summary">
+        <div><dt>Monsters slain</dt><dd>${gains.monstersSlain}</dd></div>
+        <div><dt>Gold earned</dt><dd>+${gains.goldEarned}</dd></div>
+        <div><dt>Tiles revealed</dt><dd>${gains.tilesRevealed}</dd></div>
+        <div><dt>HP / shield</dt><dd>${state.player.hp}/${state.player.maxHp} · ${state.player.shield}</dd></div>
+      </dl>
+      <h3 class="shop-heading">Shop</h3>
+      <div class="shop-offers">
+        ${SHOP_OFFERS.map((offer) => {
+          const block = shopOfferBlockReason(state.player, state.shopBought, offer);
+          const disabled = block === null ? '' : ' disabled';
+          const label =
+            block === null
+              ? `${offer.name}: ${offer.description}, ${offer.price} gold`
+              : `${offer.name}: ${BLOCK_LABEL[block]}`;
+          return `
+            <button
+              type="button"
+              class="shop-offer"
+              data-offer="${offer.id}"
+              aria-label="${label}"
+              title="${label}"${disabled}
+            >
+              <span class="shop-offer-icon" aria-hidden="true">${SHOP_ICONS[offer.id]}</span>
+              <span class="shop-offer-text">
+                <span class="shop-offer-name">${offer.name}</span>
+                <span class="shop-offer-detail">${offer.description}</span>
+              </span>
+              <span class="shop-offer-price">${
+                block === null ? `${offer.price} 💰` : BLOCK_LABEL[block]
+              }</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+      <p class="shop-gold">💰 ${state.player.gold} gold${
+        gains.goldSpent > 0 ? ` · spent ${gains.goldSpent} here` : ''
+      }</p>
+      <p class="shop-message" role="status" aria-live="polite">${purchaseMessage}</p>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-primary" data-continue>To floor ${nextFloor}</button>
+      </div>
+    `;
+
+    for (const button of dialog.querySelectorAll<HTMLButtonElement>('[data-offer]')) {
+      button.addEventListener('click', () => {
+        const offerId = button.dataset.offer as ShopOfferId | undefined;
+        if (!offerId) return;
+        const before = state;
+        state = options.onBuy(offerId);
+        if (state === before) return;
+        purchaseMessage = `Bought ${SHOP_OFFERS.find((offer) => offer.id === offerId)?.name ?? 'item'}.`;
+        render(true);
+      });
+    }
+
+    const continueButton = dialog.querySelector<HTMLButtonElement>('[data-continue]');
+    continueButton?.addEventListener('click', () => {
+      overlay.remove();
+      options.onContinue();
+    });
+
+    if (focusShop) {
+      const nextOffer = dialog.querySelector<HTMLButtonElement>('.shop-offer:not([disabled])');
+      (nextOffer ?? continueButton)?.focus();
+    }
+  };
+
+  render();
+  const firstOffer = dialog.querySelector<HTMLButtonElement>('.shop-offer:not([disabled])');
+  (firstOffer ?? dialog.querySelector<HTMLButtonElement>('[data-continue]'))?.focus();
+}
+
+/** Victory screen after opening the Dragon's chest (§2.9). */
+export function showVictory(state: GameState, options: EndScreenOptions): void {
+  const overlay = createOverlay();
+  const { dialog } = createDialog('victory-title', 'Victory!');
+
+  const text = document.createElement('p');
+  text.textContent =
+    'The Dragon falls and its treasure chest opens. You escape the dungeon richer than you entered.';
+  dialog.appendChild(text);
+
+  appendStats(dialog, runStatRows(state));
+  appendSeed(dialog, state);
+
+  const actions = createActions();
+  const restart = createButton('Play again', true);
+  const title = createButton('Title');
+  actions.append(title, restart);
+  dialog.appendChild(actions);
+  overlay.appendChild(dialog);
+
+  restart.addEventListener('click', () => {
+    overlay.remove();
+    options.onRestart();
+  });
+  title.addEventListener('click', () => {
+    overlay.remove();
+    options.onTitle();
+  });
+
+  restart.focus();
+}
+
 /** End-of-run summary (§2.9). Stays open until the player starts again. */
-export function showGameOver(state: GameState, onRestart: () => void): void {
+export function showGameOver(state: GameState, options: EndScreenOptions): void {
   const overlay = createOverlay();
   const { dialog } = createDialog('gameover-title', 'You died');
 
@@ -102,40 +346,24 @@ export function showGameOver(state: GameState, onRestart: () => void): void {
     : `You fell on floor ${state.floor}.`;
   dialog.appendChild(cause);
 
-  const stats = document.createElement('dl');
-  stats.className = 'stats';
-  const rows: [string, string][] = [
-    ['Floor reached', String(state.floor)],
-    ['Level', String(state.player.level)],
-    ['Gold', String(state.player.gold)],
-    ['Monsters slain', String(state.stats.monstersSlain)],
-  ];
-  for (const [label, value] of rows) {
-    const row = document.createElement('div');
-    const term = document.createElement('dt');
-    term.textContent = label;
-    const detail = document.createElement('dd');
-    detail.textContent = value;
-    row.append(term, detail);
-    stats.appendChild(row);
-  }
-  dialog.appendChild(stats);
-
-  const seedLine = document.createElement('p');
-  seedLine.className = 'dialog-seed';
-  seedLine.textContent = `Seed #${state.runSeed.toString(36).toUpperCase()}`;
-  seedLine.title = `Run seed ${state.runSeed}`;
-  dialog.appendChild(seedLine);
+  appendStats(dialog, runStatRows(state));
+  appendSeed(dialog, state);
 
   const actions = createActions();
+  const title = createButton('Title');
   const restart = createButton('Play again', true);
-  restart.addEventListener('click', () => {
-    overlay.remove();
-    onRestart();
-  });
-  actions.appendChild(restart);
+  actions.append(title, restart);
   dialog.appendChild(actions);
   overlay.appendChild(dialog);
+
+  restart.addEventListener('click', () => {
+    overlay.remove();
+    options.onRestart();
+  });
+  title.addEventListener('click', () => {
+    overlay.remove();
+    options.onTitle();
+  });
 
   restart.focus();
 }

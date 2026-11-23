@@ -5,12 +5,27 @@ import {
   PLAYER_START,
   SAVE_VERSION,
   SCROLL_RADIUS,
+  SHOP,
   getFloorConfig,
 } from '../config';
 import { blankTiles, cascadeReveal, cloneTiles, getArea } from './board';
 import { generateFloor } from './generate';
-import { resolveDamage, grantXp, isFloorCleared } from './progression';
-import type { GameEvent, GameState, Player, RunStats, Status, TileMark } from './types';
+import {
+  grantXp,
+  isFloorCleared,
+  resolveDamage,
+  shopOffer,
+  shopOfferBlockReason,
+} from './progression';
+import type {
+  GameEvent,
+  GameState,
+  Player,
+  RunStats,
+  ShopOfferId,
+  Status,
+  TileMark,
+} from './types';
 
 export interface ActionResult {
   state: GameState;
@@ -50,6 +65,8 @@ export function createFloorState(
     player: { ...player },
     status: 'awaitingFirstTap',
     stats: { ...stats },
+    floorStartStats: { ...stats },
+    shopBought: [],
   };
 }
 
@@ -61,6 +78,7 @@ export function createRun(runSeed: number, floor = 1): GameState {
     {
       monstersSlain: 0,
       goldEarned: 0,
+      goldSpent: 0,
       tilesRevealed: 0,
     },
   );
@@ -173,6 +191,12 @@ function fight(state: GameState, index: number, prefix: GameEvent[]): ActionResu
   const xpResult = grantXp({ ...state.player, hp, shield }, monster.power);
   for (const level of xpResult.levels) events.push({ type: 'levelUp', level });
 
+  // The final floor's Dragon leaves the victory chest behind (§2.9).
+  if (monster.monster === 'dragon') {
+    tile.content = { kind: 'item', item: 'chest', collected: false };
+    events.push({ type: 'chestAppeared', index });
+  }
+
   return {
     state: { ...state, tiles, player: xpResult.player, stats },
     events,
@@ -200,6 +224,7 @@ export function collect(state: GameState, index: number): ActionResult {
   const player = { ...state.player };
   const stats = { ...state.stats };
   let amount: number | undefined;
+  let status: Status = state.status;
 
   switch (item.item) {
     case 'gold':
@@ -227,18 +252,21 @@ export function collect(state: GameState, index: number): ActionResult {
       player.hp = Math.min(player.maxHp, player.hp + ITEM_RULES.heartHeal);
       break;
     case 'chest':
-      // The floor-10 chest is a victory condition, added in milestone 3.
+      status = 'won';
       break;
   }
 
-  const event: GameEvent = {
-    type: 'collected',
-    index,
-    item: item.item,
-    ...(amount === undefined ? {} : { amount }),
-  };
+  const events: GameEvent[] = [
+    {
+      type: 'collected',
+      index,
+      item: item.item,
+      ...(amount === undefined ? {} : { amount }),
+    },
+  ];
+  if (status === 'won') events.push({ type: 'won' });
 
-  return { state: { ...state, tiles, player, stats }, events: [event] };
+  return { state: { ...state, tiles, player, stats, status }, events };
 }
 
 /**
@@ -292,8 +320,9 @@ export function useScroll(state: GameState, index: number): ActionResult {
 }
 
 /**
- * Descends to the next floor when the stairs have been revealed (§2.6).
- * Awards the clear bonus if every non-monster tile was revealed.
+ * Finishes the current floor when the stairs have been revealed (§2.6).
+ * Awards the clear bonus if every non-monster tile was revealed and opens the
+ * between-floor shop; the next floor starts in `leaveShop`.
  */
 export function descend(state: GameState): ActionResult {
   if (state.status !== 'playing') return noop(state);
@@ -310,11 +339,63 @@ export function descend(state: GameState): ActionResult {
 
   const events: GameEvent[] = [];
   if (cleared) events.push({ type: 'floorCleared' });
-  events.push({ type: 'descended', floor: state.floor + 1 });
+  events.push({ type: 'shopOpened', floor: state.floor });
 
   return {
-    state: createFloorState(state.runSeed, state.floor + 1, player, stats),
+    state: {
+      ...state,
+      player,
+      stats,
+      status: 'shop',
+      shopBought: [],
+    },
     events,
+  };
+}
+
+/** Leaves the between-floor shop and starts the next floor (§2.6). */
+export function leaveShop(state: GameState): ActionResult {
+  if (state.status !== 'shop' || state.floor >= FINAL_FLOOR) return noop(state);
+
+  const next = createFloorState(state.runSeed, state.floor + 1, state.player, state.stats);
+  return { state: next, events: [{ type: 'descended', floor: next.floor }] };
+}
+
+/** Buys one shop offer; each offer can be bought once per shop visit (§2.8). */
+export function buy(state: GameState, offerId: ShopOfferId): ActionResult {
+  if (state.status !== 'shop') return noop(state);
+
+  const offer = shopOffer(offerId);
+  if (!offer || shopOfferBlockReason(state.player, state.shopBought, offer) !== null) {
+    return noop(state);
+  }
+
+  const player = { ...state.player, gold: state.player.gold - offer.price };
+
+  switch (offerId) {
+    case 'potion':
+      player.hp = Math.min(player.maxHp, player.hp + SHOP.potionHeal);
+      break;
+    case 'scroll':
+      player.scrolls += 1;
+      break;
+    case 'shield':
+      player.shield = Math.min(ITEM_RULES.shieldMax, player.shield + SHOP.shieldAmount);
+      break;
+    case 'maxHp':
+      player.maxHp += SHOP.maxHpAmount;
+      player.hp = Math.min(player.maxHp, player.hp + SHOP.maxHpHeal);
+      break;
+  }
+
+  return {
+    state: {
+      ...state,
+      player,
+      stats: { ...state.stats, goldSpent: state.stats.goldSpent + offer.price },
+      shopBought: [...state.shopBought, offerId],
+    },
+    events: [{ type: 'bought', offer: offerId, price: offer.price }],
   };
 }
 

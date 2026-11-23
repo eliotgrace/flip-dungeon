@@ -12,8 +12,7 @@ const MIN_TILE_SIZE = 24;
 export interface GameViewHandlers {
   onToggleFlagMode: () => void;
   onScroll: () => void;
-  onToggleAssist: () => void;
-  onNewRun: () => void;
+  onSettings: () => void;
   onDismissHint: () => void;
 }
 
@@ -92,7 +91,8 @@ export class GameView {
   private readonly goldGroup: HTMLElement;
   private readonly flagButton: HTMLButtonElement;
   private readonly scrollButton: HTMLButtonElement;
-  private readonly assistButton: HTMLButtonElement;
+  private readonly resizeObserver: ResizeObserver;
+  private readonly onWindowResize = (): void => this.fit();
   private buttons: HTMLButtonElement[] = [];
   private cols = 0;
   private rows = 0;
@@ -143,8 +143,15 @@ export class GameView {
         <footer class="bottombar">
           <button type="button" class="btn" data-flag-mode aria-pressed="false">🚩 Flag</button>
           <button type="button" class="btn" data-scroll aria-pressed="false">📜 ×1</button>
-          <button type="button" class="btn" data-assist aria-pressed="false">🎯 Assist</button>
-          <button type="button" class="btn" data-new-run>↻ New</button>
+          <button
+            type="button"
+            class="btn"
+            data-settings
+            aria-haspopup="dialog"
+            aria-label="Settings"
+          >
+            ⚙️ Settings
+          </button>
         </footer>
       </div>
     `;
@@ -169,20 +176,26 @@ export class GameView {
     this.goldGroup = root.querySelector<HTMLElement>('[data-gold-group]')!;
     this.flagButton = root.querySelector<HTMLButtonElement>('[data-flag-mode]')!;
     this.scrollButton = root.querySelector<HTMLButtonElement>('[data-scroll]')!;
-    this.assistButton = root.querySelector<HTMLButtonElement>('[data-assist]')!;
-    const newRunButton = root.querySelector<HTMLButtonElement>('[data-new-run]')!;
+    const settingsButton = root.querySelector<HTMLButtonElement>('[data-settings]')!;
     const hintCloseButton = root.querySelector<HTMLButtonElement>('[data-hint-close]')!;
 
     this.flagButton.addEventListener('click', () => handlers.onToggleFlagMode());
     this.scrollButton.addEventListener('click', () => handlers.onScroll());
-    this.assistButton.addEventListener('click', () => handlers.onToggleAssist());
-    newRunButton.addEventListener('click', () => handlers.onNewRun());
+    settingsButton.addEventListener('click', () => handlers.onSettings());
     hintCloseButton.addEventListener('click', () => handlers.onDismissHint());
 
     const resizeObserver = new ResizeObserver(() => this.fit());
     resizeObserver.observe(this.boardWrap);
-    window.addEventListener('resize', () => this.fit());
-    window.addEventListener('orientationchange', () => this.fit());
+    this.resizeObserver = resizeObserver;
+    window.addEventListener('resize', this.onWindowResize);
+    window.addEventListener('orientationchange', this.onWindowResize);
+  }
+
+  /** Releases window/observer listeners before the view is replaced. */
+  destroy(): void {
+    this.resizeObserver.disconnect();
+    window.removeEventListener('resize', this.onWindowResize);
+    window.removeEventListener('orientationchange', this.onWindowResize);
   }
 
   update(state: GameState, mode: GameViewMode): void {
@@ -198,12 +211,6 @@ export class GameView {
     this.scrollButton.title = mode.scrollMode
       ? 'Cancel scroll targeting'
       : `Scroll of Sight (${state.player.scrolls} in inventory)`;
-
-    this.assistButton.classList.toggle('is-active', mode.assist);
-    this.assistButton.setAttribute('aria-pressed', String(mode.assist));
-    this.assistButton.title = mode.assist
-      ? 'Remaining-power assist on'
-      : 'Remaining-power assist off';
 
     this.board.classList.toggle('is-targeting', mode.scrollMode);
 

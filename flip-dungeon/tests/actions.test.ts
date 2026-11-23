@@ -6,9 +6,18 @@ import {
   PLAYER_START,
   SAVE_VERSION,
   SCROLL_RADIUS,
+  SHOP,
   getFloorConfig,
 } from '../src/config';
-import { createRun, descend, reveal, setMark, useScroll } from '../src/game/actions';
+import {
+  buy,
+  createRun,
+  descend,
+  leaveShop,
+  reveal,
+  setMark,
+  useScroll,
+} from '../src/game/actions';
 import { blankTiles, getArea, getNeighbours } from '../src/game/board';
 import type {
   GameEvent,
@@ -56,6 +65,7 @@ function customState(
   height: number,
   player: Partial<Player> = {},
 ): GameState {
+  const stats = { monstersSlain: 0, goldEarned: 0, goldSpent: 0, tilesRevealed: 0 };
   return {
     version: SAVE_VERSION,
     runSeed: 1,
@@ -65,8 +75,14 @@ function customState(
     tiles,
     player: { ...PLAYER_START, ...player },
     status: 'playing',
-    stats: { monstersSlain: 0, goldEarned: 0, tilesRevealed: 0 },
+    stats,
+    floorStartStats: { ...stats },
+    shopBought: [],
   };
+}
+
+function shopState(player: Partial<Player> = {}): GameState {
+  return { ...customState(blankTiles(4), 2, 2, player), status: 'shop' };
 }
 
 describe('createRun', () => {
@@ -83,7 +99,14 @@ describe('createRun', () => {
     expect(state.tiles).toHaveLength(profile.cols * profile.rows);
     expect(state.tiles.every((tile) => !tile.revealed && tile.mark === null)).toBe(true);
     expect(state.player).toEqual({ ...PLAYER_START });
-    expect(state.stats).toEqual({ monstersSlain: 0, goldEarned: 0, tilesRevealed: 0 });
+    expect(state.stats).toEqual({
+      monstersSlain: 0,
+      goldEarned: 0,
+      goldSpent: 0,
+      tilesRevealed: 0,
+    });
+    expect(state.floorStartStats).toEqual(state.stats);
+    expect(state.shopBought).toEqual([]);
   });
 });
 
@@ -523,17 +546,40 @@ describe('descend', () => {
     expect(descend(hiddenStairs).state).toBe(hiddenStairs);
   });
 
-  it('moves to the next floor and keeps the player and stats', () => {
+  it('opens the shop, keeping the floor and the run stats', () => {
     const base = playing(72);
     const prepared = revealStairs(base);
 
     const { state: after, events } = descend(prepared);
 
-    expect(after.floor).toBe(2);
-    expect(after.status).toBe('awaitingFirstTap');
+    expect(after.floor).toBe(1);
+    expect(after.status).toBe('shop');
     expect(after.player).toEqual(prepared.player);
     expect(after.stats).toEqual(prepared.stats);
+    expect(after.shopBought).toEqual([]);
+    expect(events).toContainEqual({ type: 'shopOpened', floor: 1 });
+  });
+
+  it('leaveShop starts the next floor with a fresh summary baseline', () => {
+    const base = revealStairs(playing(76));
+
+    const { state: next, events } = leaveShop(descend(base).state);
+
+    expect(next.floor).toBe(2);
+    expect(next.status).toBe('awaitingFirstTap');
+    expect(next.player).toEqual(base.player);
+    expect(next.stats).toEqual(base.stats);
+    expect(next.floorStartStats).toEqual(next.stats);
+    expect(next.shopBought).toEqual([]);
     expect(events).toContainEqual({ type: 'descended', floor: 2 });
+  });
+
+  it('only leaves the shop from the shop screen', () => {
+    const run = createRun(1);
+    expect(leaveShop(run).state).toBe(run);
+
+    const finalShop = { ...playing(2), status: 'shop' as const, floor: 10 };
+    expect(leaveShop(finalShop).state).toBe(finalShop);
   });
 
   it('awards the clear bonus when every non-monster tile is revealed', () => {
@@ -550,6 +596,7 @@ describe('descend', () => {
 
     expect(after.player.gold).toBe(base.player.gold + CLEAR_BONUS_GOLD);
     expect(after.stats.goldEarned).toBe(base.stats.goldEarned + CLEAR_BONUS_GOLD);
+    expect(after.status).toBe('shop');
     expect(events).toContainEqual({ type: 'floorCleared' });
   });
 
@@ -598,16 +645,151 @@ describe('descend', () => {
       expect(state.status).toBe('playing');
       state = revealStairs(state);
 
-      const result = descend(state);
-      expect(result.state).not.toBe(state);
-      expect(result.state.floor).toBe(floor + 1);
-      state = result.state;
+      const shop = descend(state).state;
+      expect(shop.status).toBe('shop');
+      expect(shop.floor).toBe(floor);
+
+      state = leaveShop(shop).state;
+      expect(state.floor).toBe(floor + 1);
+      expect(state.status).toBe('awaitingFirstTap');
     }
 
     expect(state.floor).toBe(10);
     state = reveal(state, 20).state;
     expect(state.tiles.some((tile) => tile.content.kind === 'stairs')).toBe(false);
     expect(descend(state).state).toBe(state);
+  });
+});
+
+describe('shop', () => {
+  it('can only buy in the shop, with enough gold, once per visit', () => {
+    const poor = shopState({ gold: SHOP.potionPrice - 1 });
+    expect(buy(poor, 'potion').state).toBe(poor);
+
+    const playingState = playing(1);
+    expect(buy(playingState, 'potion').state).toBe(playingState);
+
+    const rich = shopState({ gold: 20, hp: 5 });
+    const bought = buy(rich, 'potion').state;
+    expect(bought).not.toBe(rich);
+    expect(buy(bought, 'potion').state).toBe(bought);
+    expect(bought.shopBought).toEqual(['potion']);
+  });
+
+  it('sells a potion that heals 4 now and records the spend', () => {
+    const before = shopState({ hp: 5, maxHp: 10, gold: 10 });
+    const { state: after, events } = buy(before, 'potion');
+
+    expect(after.player.hp).toBe(5 + SHOP.potionHeal);
+    expect(after.player.gold).toBe(10 - SHOP.potionPrice);
+    expect(after.stats.goldSpent).toBe(SHOP.potionPrice);
+    expect(events).toContainEqual({
+      type: 'bought',
+      offer: 'potion',
+      price: SHOP.potionPrice,
+    });
+  });
+
+  it('refuses a potion at full HP rather than wasting gold', () => {
+    const before = shopState({ hp: 10, maxHp: 10, gold: 10 });
+    expect(buy(before, 'potion').state).toBe(before);
+  });
+
+  it('sells a scroll and adds it to the inventory', () => {
+    const before = shopState({ gold: 10, scrolls: 1 });
+    const after = buy(before, 'scroll').state;
+
+    expect(after.player.scrolls).toBe(2);
+    expect(after.player.gold).toBe(10 - SHOP.scrollPrice);
+  });
+
+  it('respects the shield cap and refuses a wasted purchase at max', () => {
+    const nearCap = buy(shopState({ gold: 10, shield: 4 }), 'shield').state;
+    expect(nearCap.player.shield).toBe(ITEM_RULES.shieldMax);
+    expect(nearCap.player.gold).toBe(10 - SHOP.shieldPrice);
+
+    const capped = shopState({ gold: 20, shield: ITEM_RULES.shieldMax });
+    expect(buy(capped, 'shield').state).toBe(capped);
+  });
+
+  it('sells +3 max HP and heals 3', () => {
+    const before = shopState({ hp: 5, maxHp: 10, gold: 10 });
+    const after = buy(before, 'maxHp').state;
+
+    expect(after.player.maxHp).toBe(10 + SHOP.maxHpAmount);
+    expect(after.player.hp).toBe(5 + SHOP.maxHpHeal);
+    expect(after.player.gold).toBe(0);
+  });
+});
+
+describe('Dragon and victory chest', () => {
+  it('leaves a revealed chest where the Dragon fell', () => {
+    const before = customState(
+      [
+        {
+          content: { kind: 'monster', monster: 'dragon', power: 9, alive: true },
+          revealed: false,
+          mark: null,
+          adjacentPower: 0,
+        },
+      ],
+      1,
+      1,
+      { hp: 20, maxHp: 20 },
+    );
+
+    const { state: after, events } = reveal(before, 0);
+
+    expect(after.status).toBe('playing');
+    expect(after.tiles[0]!.revealed).toBe(true);
+    expect(after.tiles[0]!.content).toMatchObject({
+      kind: 'item',
+      item: 'chest',
+      collected: false,
+    });
+    expect(events).toContainEqual({ type: 'chestAppeared', index: 0 });
+  });
+
+  it('does not leave a chest when the Dragon kills the player', () => {
+    const before = customState(
+      [
+        {
+          content: { kind: 'monster', monster: 'dragon', power: 9, alive: true },
+          revealed: false,
+          mark: null,
+          adjacentPower: 0,
+        },
+      ],
+      1,
+      1,
+      { hp: 5, maxHp: 10 },
+    );
+
+    const { state: after } = reveal(before, 0);
+
+    expect(after.status).toBe('dead');
+    expect(after.tiles[0]!.content).toMatchObject({ kind: 'monster', alive: false });
+  });
+
+  it('opening the chest wins the run', () => {
+    const withChest = customState(
+      [
+        {
+          content: { kind: 'item', item: 'chest', collected: false },
+          revealed: true,
+          mark: null,
+          adjacentPower: 0,
+        },
+      ],
+      1,
+      1,
+    );
+
+    const { state: after, events } = reveal(withChest, 0);
+
+    expect(after.status).toBe('won');
+    expect(after.tiles[0]!.content).toMatchObject({ kind: 'item', collected: true });
+    expect(events).toContainEqual({ type: 'won' });
   });
 });
 

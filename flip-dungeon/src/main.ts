@@ -1,14 +1,15 @@
 import './styles.css';
 import { CLEAR_BONUS_GOLD, MONSTERS, getFloorConfig } from './config';
 import { createDevRun, readDevOptions } from './dev';
-import { createRun, descend, reveal, setMark, useScroll } from './game/actions';
+import { buy, createRun, descend, leaveShop, reveal, setMark, useScroll } from './game/actions';
 import { isFloorCleared } from './game/progression';
 import type { GameEvent, GameState, TileMark } from './game/types';
 import { dismissHint, isAssistEnabled, isHintDismissed, setAssistEnabled } from './storage';
 import { attachBoardInput } from './ui/input';
 import { openMarkPicker, type MarkPickerMonster } from './ui/markPicker';
 import { GameView } from './ui/render';
-import { showConfirm, showGameOver } from './ui/screens';
+import { showConfirm, showGameOver, showShop, showTitle, showVictory } from './ui/screens';
+import { openSettings } from './ui/settings';
 import { ITEM_NAMES, ITEM_SPRITES, MONSTER_SPRITES } from './ui/sprites';
 
 function randomSeed(): number {
@@ -41,7 +42,7 @@ function describeCollected(before: GameState, after: GameState, event: Collected
     case 'heart':
       return `${ITEM_SPRITES.heart} +${after.player.maxHp - before.player.maxHp} max HP.`;
     case 'chest':
-      return '';
+      return "🎁 You claim the Dragon's treasure!";
   }
 }
 
@@ -49,6 +50,10 @@ function describeCollected(before: GameState, after: GameState, event: Collected
 function describeResult(before: GameState, after: GameState, events: GameEvent[]): string {
   if (events.some((event) => event.type === 'died')) {
     return `You fell on floor ${after.floor}.`;
+  }
+
+  if (events.some((event) => event.type === 'won')) {
+    return "You claim the Dragon's treasure!";
   }
 
   const fought = events.find((event) => event.type === 'fought');
@@ -65,6 +70,9 @@ function describeResult(before: GameState, after: GameState, events: GameEvent[]
       hit = `${name} can't hurt you`;
     }
     const base = `${MONSTER_SPRITES[fought.monster]} ${hit} — slain! +${fought.xp} XP.`;
+    if (events.some((event) => event.type === 'chestAppeared')) {
+      return `${base} The Dragon falls — a treasure chest appears!`;
+    }
     const levelled = events.some((event) => event.type === 'levelUp');
     return levelled ? `${base} Level up!` : base;
   }
@@ -99,27 +107,60 @@ function describeResult(before: GameState, after: GameState, events: GameEvent[]
 }
 
 class Game {
-  private state: GameState;
+  private state!: GameState;
   private flagMode = false;
   private scrollMode = false;
   private assist: boolean;
   private hintShown: boolean;
-  private gameOverOpen = false;
-  private readonly view: GameView;
+  private runEnded = false;
+  private view: GameView | null = null;
+  private detachInput: (() => void) | null = null;
+  private best: { floor: number; level: number } | null = null;
+  private readonly root: HTMLElement;
 
   constructor(root: HTMLElement) {
-    this.state = this.newInitialState();
+    this.root = root;
     this.assist = isAssistEnabled();
     this.hintShown = !isHintDismissed();
-    this.view = new GameView(root, {
+    this.showTitleScreen();
+  }
+
+  private teardownGame(): void {
+    this.detachInput?.();
+    this.detachInput = null;
+    this.view?.destroy();
+    this.view = null;
+    this.root.replaceChildren();
+  }
+
+  private showTitleScreen(): void {
+    this.teardownGame();
+    showTitle(this.root, {
+      best: this.best,
+      onNewRun: () => this.startRun(),
+    });
+  }
+
+  private startRun(): void {
+    this.state = this.newInitialState();
+    this.flagMode = false;
+    this.scrollMode = false;
+    this.runEnded = false;
+    this.buildGame();
+    this.view?.setHintVisible(this.hintShown);
+    this.view?.setMessage('Tap any tile to enter the dungeon.');
+  }
+
+  private buildGame(): void {
+    this.teardownGame();
+    this.view = new GameView(this.root, {
       onToggleFlagMode: () => this.toggleFlagMode(),
       onScroll: () => this.toggleScrollMode(),
-      onToggleAssist: () => this.toggleAssist(),
-      onNewRun: () => this.promptNewRun(),
+      onSettings: () => this.openSettingsMenu(),
       onDismissHint: () => this.hideHint(),
     });
 
-    attachBoardInput(this.view.board, {
+    this.detachInput = attachBoardInput(this.view.board, {
       isFlagMode: () => this.flagMode && !this.scrollMode,
       onReveal: (index) => this.handleReveal(index),
       onMark: (index) => this.requestMark(index),
@@ -128,12 +169,10 @@ class Game {
     });
 
     this.render();
-    this.view.setHintVisible(this.hintShown);
-    this.view.setMessage('Tap any tile to enter the dungeon.');
   }
 
   private render(): void {
-    this.view.update(this.state, {
+    this.view?.update(this.state, {
       flagMode: this.flagMode,
       scrollMode: this.scrollMode,
       assist: this.assist,
@@ -160,9 +199,9 @@ class Game {
 
     this.hintShown = false;
     dismissHint(); // first play only — remembered in settings
-    this.view.setHintVisible(false);
+    this.view?.setHintVisible(false);
     if (this.state.status === 'awaitingFirstTap') {
-      this.view.setMessage('Tap any tile to enter the dungeon.');
+      this.view?.setMessage('Tap any tile to enter the dungeon.');
     }
   }
 
@@ -191,8 +230,8 @@ class Game {
     this.state = result.state;
     this.render();
     this.hideHint();
-    this.view.setMessage(describeResult(before, this.state, result.events));
-    this.checkGameOver();
+    this.view?.setMessage(describeResult(before, this.state, result.events));
+    this.checkRunEnd();
   }
 
   private describeNoop(index: number): void {
@@ -200,19 +239,19 @@ class Game {
     if (!tile) return;
 
     if (tile.mark !== null) {
-      this.view.setMessage('Marked tiles are protected — clear the mark first.');
+      this.view?.setMessage('Marked tiles are protected — clear the mark first.');
     } else if (tile.content.kind === 'item' && tile.content.collected) {
-      this.view.setMessage('Already collected.');
+      this.view?.setMessage('Already collected.');
     } else if (tile.content.kind === 'monster' && !tile.content.alive) {
-      this.view.setMessage('Already defeated.');
+      this.view?.setMessage('Already defeated.');
     } else if (
       tile.content.kind === 'item' &&
       tile.content.item === 'potion' &&
       this.state.player.hp >= this.state.player.maxHp
     ) {
-      this.view.setMessage('Already at full health');
+      this.view?.setMessage('Already at full health');
     } else if (tile.revealed) {
-      this.view.setMessage('');
+      this.view?.setMessage('');
     }
   }
 
@@ -221,11 +260,11 @@ class Game {
 
     const tile = this.state.tiles[index];
     if (!tile || tile.revealed) {
-      this.view.setMessage('Revealed tiles cannot be marked.');
+      this.view?.setMessage('Revealed tiles cannot be marked.');
       return;
     }
 
-    const anchor = this.view.tileAt(index);
+    const anchor = this.view?.tileAt(index);
     if (!anchor) return;
 
     openMarkPicker({
@@ -254,7 +293,7 @@ class Game {
 
     if (result.state === before) {
       if (before.tiles[index]?.revealed) {
-        this.view.setMessage('Revealed tiles cannot be marked.');
+        this.view?.setMessage('Revealed tiles cannot be marked.');
       }
       return;
     }
@@ -263,12 +302,12 @@ class Game {
     this.render();
 
     if (mark === null) {
-      this.view.setMessage('Mark cleared.');
+      this.view?.setMessage('Mark cleared.');
     } else if (mark === 'unknown') {
-      this.view.setMessage('Marked as unknown.');
+      this.view?.setMessage('Marked as unknown.');
     } else {
       const definition = MONSTERS[mark];
-      this.view.setMessage(`Marked as ${definition.name} (power ${definition.power}).`);
+      this.view?.setMessage(`Marked as ${definition.name} (power ${definition.power}).`);
     }
   }
 
@@ -279,37 +318,46 @@ class Game {
   }
 
   private toggleFlagMode(): void {
+    if (this.state.status !== 'playing' && this.state.status !== 'awaitingFirstTap') return;
     this.flagMode = !this.flagMode;
     if (this.flagMode) this.scrollMode = false;
     this.render();
-    this.view.setMessage(
+    this.view?.setMessage(
       this.flagMode ? 'Flag mode on — tap a tile to choose a mark.' : 'Flag mode off.',
     );
   }
 
-  private toggleAssist(): void {
-    this.assist = !this.assist;
-    setAssistEnabled(this.assist);
+  private openSettingsMenu(): void {
+    if (this.state.status !== 'playing' && this.state.status !== 'awaitingFirstTap') return;
+
+    openSettings({
+      assist: this.assist,
+      onToggleAssist: (enabled) => this.setAssist(enabled),
+      onNewRun: () => this.promptNewRun(),
+      onQuitToTitle: () => this.promptQuitToTitle(),
+    });
+  }
+
+  private setAssist(enabled: boolean): void {
+    this.assist = enabled;
+    setAssistEnabled(enabled);
     this.render();
-    this.view.setMessage(
-      this.assist ? 'Remaining-power assist on.' : 'Remaining-power assist off.',
-    );
   }
 
   private toggleScrollMode(): void {
     if (this.state.status !== 'playing') {
-      this.view.setMessage('Tap a tile to open the floor first.');
+      this.view?.setMessage('Tap a tile to open the floor first.');
       return;
     }
     if (!this.scrollMode && this.state.player.scrolls <= 0) {
-      this.view.setMessage('No scrolls left — find one on the floor.');
+      this.view?.setMessage('No scrolls left — find one on the floor.');
       return;
     }
 
     this.scrollMode = !this.scrollMode;
     if (this.scrollMode) this.flagMode = false;
     this.render();
-    this.view.setMessage(
+    this.view?.setMessage(
       this.scrollMode
         ? 'Scroll ready — tap a tile to reveal the 3×3 around it.'
         : 'Scroll cancelled.',
@@ -322,7 +370,7 @@ class Game {
     if (before.player.scrolls <= 0) {
       this.scrollMode = false;
       this.render();
-      this.view.setMessage('No scrolls left.');
+      this.view?.setMessage('No scrolls left.');
       return;
     }
 
@@ -330,7 +378,7 @@ class Game {
 
     if (result.state === before) {
       // Nothing hidden in the area: keep targeting so another tile can be chosen.
-      this.view.setMessage('Nothing hidden there');
+      this.view?.setMessage('Nothing hidden there');
       return;
     }
 
@@ -340,7 +388,7 @@ class Game {
 
     const revealed = result.events.find((event) => event.type === 'revealed');
     const count = revealed?.type === 'revealed' ? revealed.indices.length : 0;
-    this.view.setMessage(
+    this.view?.setMessage(
       count > 0 ? `The scroll reveals ${count} tiles.` : 'Nothing new in that area.',
     );
   }
@@ -366,15 +414,35 @@ class Game {
     if (result.state === before) return;
 
     this.state = result.state;
+    this.flagMode = false;
     this.scrollMode = false;
     this.render();
+    this.openShop();
+  }
 
-    const cleared = result.events.some((event) => event.type === 'floorCleared');
-    this.view.setMessage(
-      cleared
-        ? `Floor cleared! +${CLEAR_BONUS_GOLD} gold. Floor ${this.state.floor}.`
-        : `Floor ${this.state.floor}. Tap a tile to begin.`,
-    );
+  private openShop(): void {
+    showShop({
+      state: this.state,
+      onBuy: (offerId) => {
+        const result = buy(this.state, offerId);
+        this.state = result.state;
+        return this.state;
+      },
+      onContinue: () => this.finishShop(),
+    });
+  }
+
+  private finishShop(): void {
+    const before = this.state;
+    const result = leaveShop(before);
+    if (result.state === before) return;
+
+    this.state = result.state;
+    this.flagMode = false;
+    this.scrollMode = false;
+    this.render();
+    this.view?.setHintVisible(this.hintShown);
+    this.view?.setMessage(`Floor ${this.state.floor}. Tap a tile to begin.`);
   }
 
   private promptNewRun(): void {
@@ -387,21 +455,41 @@ class Game {
     });
   }
 
-  private startRun(): void {
-    this.state = this.newInitialState();
-    this.flagMode = false;
-    this.scrollMode = false;
-    this.gameOverOpen = false;
-    this.render();
-    this.view.setHintVisible(this.hintShown);
-    this.view.setMessage('Tap any tile to enter the dungeon.');
+  private promptQuitToTitle(): void {
+    showConfirm({
+      title: 'Quit to the title screen?',
+      body: 'Your current run will be lost.',
+      confirmLabel: 'Quit',
+      cancelLabel: 'Keep playing',
+      onConfirm: () => this.showTitleScreen(),
+    });
   }
 
-  private checkGameOver(): void {
-    if (this.state.status !== 'dead' || this.gameOverOpen) return;
+  private checkRunEnd(): void {
+    if (this.runEnded) return;
+    if (this.state.status !== 'dead' && this.state.status !== 'won') return;
 
-    this.gameOverOpen = true;
-    showGameOver(this.state, () => this.startRun());
+    this.runEnded = true;
+    this.recordBest();
+
+    const options = {
+      onRestart: () => this.startRun(),
+      onTitle: () => this.showTitleScreen(),
+    };
+    if (this.state.status === 'dead') showGameOver(this.state, options);
+    else showVictory(this.state, options);
+  }
+
+  private recordBest(): void {
+    const candidate = { floor: this.state.floor, level: this.state.player.level };
+    const best = this.best;
+    if (
+      !best ||
+      candidate.floor > best.floor ||
+      (candidate.floor === best.floor && candidate.level > best.level)
+    ) {
+      this.best = candidate;
+    }
   }
 }
 

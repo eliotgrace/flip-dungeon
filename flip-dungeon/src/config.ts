@@ -1,7 +1,7 @@
 import type { ItemId, MonsterId, Player } from './game/types';
 
 /** Bump when the persisted shape changes; older saves are discarded. */
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 export const PLAYER_START: Readonly<Player> = {
   hp: 10,
@@ -40,6 +40,18 @@ export const ITEM_RULES = {
   shieldOverflowGold: 3,
   heartMaxHp: 2,
   heartHeal: 2,
+} as const;
+
+/** Between-floor shop (§2.8). All prices and amounts live here. */
+export const SHOP = {
+  potionHeal: ITEM_RULES.potionHeal,
+  potionPrice: 3,
+  scrollPrice: 5,
+  shieldAmount: ITEM_RULES.shieldPerItem,
+  shieldPrice: 8,
+  maxHpAmount: 3,
+  maxHpHeal: 3,
+  maxHpPrice: 10,
 } as const;
 
 /** Progress & floor-clear balance (§2.7, §2.6). */

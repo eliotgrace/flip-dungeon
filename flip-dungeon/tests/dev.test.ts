@@ -82,7 +82,12 @@ describe('createDevRun', () => {
     expect(state.width).toBe(profile.cols);
     expect(state.height).toBe(profile.rows);
     expect(state.player).toEqual(devPlayerForFloor(5));
-    expect(state.stats).toEqual({ monstersSlain: 0, goldEarned: 0, tilesRevealed: 0 });
+    expect(state.stats).toEqual({
+      monstersSlain: 0,
+      goldEarned: 0,
+      goldSpent: 0,
+      tilesRevealed: 0,
+    });
   });
 
   it('prefers the explicit seed', () => {

@@ -59,6 +59,7 @@ export function createDevRun(options: DevStartOptions, fallbackSeed: number): Ga
   return createFloorState(seed, floor, devPlayerForFloor(floor), {
     monstersSlain: 0,
     goldEarned: 0,
+    goldSpent: 0,
     tilesRevealed: 0,
   });
 }

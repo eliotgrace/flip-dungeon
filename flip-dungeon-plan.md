@@ -62,7 +62,7 @@ Tapping a potion while at full HP does nothing: it stays on the board and is not
 - The scroll is only consumed when its 3×3 area contains at least one hidden tile. Otherwise targeting mode stays active and the player is told "Nothing hidden there".
 
 ### 2.6 Stairs & floor progression
-- Revealing the stairs shows them. Tapping revealed stairs → confirm dialog ("Descend to floor N+1?") → floor summary → **shop** (§2.8) → next floor.
+- Revealing the stairs shows them. Tapping revealed stairs → confirm dialog ("Descend to floor N+1?") → **floor summary + shop** screen (§2.8) → next floor.
 - **Clear bonus:** if every non-monster tile is revealed when descending, award +5 gold and show "Floor cleared!". Monsters — hidden, marked, alive or defeated — never block the bonus, and items only need to be revealed, not collected.
 - Descending requires the stairs to be revealed; floor 10 has no stairs.
 
@@ -71,27 +71,29 @@ Tapping a potion while at full HP does nothing: it stays on the board and is not
 - On level up: +2 max HP and heal 4 HP (not a full heal). Show a short celebratory animation.
 
 ### 2.8 Shop (between floors)
-A simple screen with 3–4 offers and a "Continue" button.
+A compact screen with the floor summary at the top, 3–4 offers and a "To floor N+1" button. Each offer can be bought once per visit; offers that would have no effect (potion at full HP, shield at 6) are disabled rather than wasting gold.
 
 | Offer | Price |
 |---|---|
-| Potion (heal 5 now) | 3 gold |
+| Potion (heal 4 now) | 3 gold |
 | Scroll of Sight | 5 gold |
 | +3 Shield (max 6) | 8 gold |
-| +3 Max HP | 10 gold |
+| +3 Max HP (also heals 3) | 10 gold |
+
+All prices and amounts live in `SHOP` / `ITEM_RULES` in `src/config.ts`. The shop sets the run status to `shop`; `leaveShop` starts the next floor.
 
 ### 2.9 Win / lose
-- **Win:** floor 10 contains the **Dragon** (power 9) and the stairs are replaced by a treasure chest that only appears after the Dragon is defeated. Opening it wins the run.
-- **Lose:** HP reaches 0. Show the run summary: floor reached, level, gold, monsters slain, cause of death.
+- **Win:** floor 10 contains the **Dragon** (power 9) and the stairs are replaced by a treasure chest that only appears after the Dragon is defeated, on the tile where it fell. Defeating the Dragon puts a revealed chest there; tapping it wins the run.
+- **Lose:** HP reaches 0. Show the run summary: floor reached, level, gold left, gold earned/spent, monsters slain, tiles revealed and cause of death.
 
 ### 2.10 Marking (flags with monster values)
 - A hidden tile can hold a **mark**: `null`, `'unknown'`, or a `MonsterId` present on the floor. Marked tiles behave like Minesweeper flags: taps are ignored, cascades skip them, and a Scroll of Sight reveals them and clears the mark. Marks are part of the run state and are saved with the run.
 - **Mark picker:** long-press (~400 ms, light haptic if available), right-click, or a tap in **Flag mode** opens a popover anchored to the tile. It offers 🚩 unknown, one button per monster type on the current floor (emoji + power, in legend order), and ✕ clear. Buttons are at least 44×44 px, the current mark is highlighted, and the popover is clamped fully on screen. It closes on an outside tap or Escape. The right-click that opens it never applies an option on release.
-- **Native context menu:** while the game screen is mounted, `contextmenu` is prevented at the document level so it cannot cover the picker, the HUD or the rest of the app. A title/settings screen (no `.game` root) keeps the normal browser menu for copyable text.
+- **Native context menu:** while the game screen is mounted, `contextmenu` is prevented at the document level so it cannot cover the picker, the HUD, the shop or the settings menu. The title screen has no `.game` root, so it keeps the normal browser menu for copyable text.
 - **Desktop shortcuts:** with a tile hovered or keyboard-focused, keys 1–9 set the monster with that power (if present on the floor), F sets unknown, and 0 or Backspace clears.
 - **Rendering:** a monster mark keeps the hidden-tile background, shows the monster emoji faded, its power as a large number in the mark colour, and a small 🚩 in the corner. An unknown mark looks like the old flag. ARIA labels read "Hidden tile, marked as Ghost, power 5" or "Hidden tile, flagged".
 - **Legend:** append `(n marked)` per type and highlight a type when more are marked than remain (a wrong-mark warning).
-- **Remaining-power assist (setting, off by default):** when on, every revealed number shows its adjacent power minus adjacent revealed monsters (alive or defeated) and adjacent monster marks. At 0 the number dims; a negative result is shown in red. The toggle sits in the bottom bar for now and is saved in settings.
+- **Remaining-power assist (setting, off by default):** when on, every revealed number shows its adjacent power minus adjacent revealed monsters (alive or defeated) and adjacent monster marks. At 0 the number dims; a negative result is shown in red. The toggle now lives in the ⚙️ settings menu and is saved in settings.
 - Flag mode and scroll targeting are mutually exclusive: enabling one cancels the other.
 
 ---
@@ -142,9 +144,9 @@ Every floor 1–9 has exactly one stairs tile. Floor 10 has no stairs; the chest
 
 This is the hand-designed table with only the ±1 count changes needed to satisfy the hard guardrails: floor 1 bat 2→1 plus a skeleton (three types), floor 2 rat 4→5 (keeps the 1.6× chain), and floor 3 bat 3→2 / goblin 1→2 (power 21, so floor 3→4 is 1.52×). The original table had two monster types on floor 1 and a 1.68× power jump at floor 3→4.
 
-Density runs 14.6% → 25.7% and total monster power 10 → 87. All hard guardrails pass: 3+ monster types per floor, a power ≤3 monster on floors 4+, ≤1.6× power growth per floor, at least one potion per floor, and the oracle fights 44.3% of monsters overall.
+Density runs 14.6% → 25.7% and total monster power 10 → 87. All hard guardrails pass: 3+ monster types per floor, a power ≤3 monster on floors 4+, ≤1.6× power growth per floor, at least one potion per floor, and the oracle fights 56.1% of monsters overall (it beelines a survivable Dragon on floor 10).
 
-Soft targets: the oracle wins 100% (target 85%), but the blind dies before floor 6 in only 52.4% (target 80%) and the oracle's floors 8–10 HP drawdowns are 34.6%/46.7%/40.0% (target 50%+ on 8–10). These are reported as misses rather than breaking a guardrail to fix them.
+Soft targets are reported as **INFO**, not FAIL, because their misses were accepted with the hand-designed table. With the M3 shop and the chest as the win condition: oracle chest win 99.7% (target 85%), blind chest win 2.0% (target under 1%), blind dies before floor 6 36.9% (target 80%), oracle floor 1 HP loss 41.7% (target ~20%) and oracle floors 8–10 drawdowns 40.0%/53.1%/20.0% (target 50%+ on 8–10). Same seeds with purchases disabled: blind floor-10 reaches 4.5% → 8.3% and early deaths 52.4% → 36.9%, while oracle chest wins barely move (99.5% → 99.7%). The shop clearly helps a weak/random player and is nearly irrelevant to a perfect oracle; no balance values were retuned.
 
 ### 4.3 Generation rules
 1. Wait for the player's first tap on the floor (tile `start`).
@@ -161,17 +163,17 @@ Use a **seeded PRNG** (e.g. mulberry32) so runs are reproducible from a seed. St
 
 ## 5. Screens & UX
 
-1. **Title screen:** game name, "New Run", "Continue" (only if a saved run exists), best result ("Best: Floor 7, Level 5"), short "How to play".
+1. **Title screen:** game name, "New Run", "Continue" (only if a saved run exists — M4), best result and a short "How to play". Until M4 persistence the best result is session-only. There is no Continue button in M3.
 2. **Game screen** (portrait-first layout):
    - **Top HUD:** ❤️ HP/Max (with a bar), 🛡️ shield, ⭐ level + XP bar, 💰 gold, floor number.
    - **Monster legend:** a compact row under the HUD listing every monster type on the floor — emoji, remaining count, power and marked count (`🐀×4 ·1 (2 marked) 🦇×2 ·2`). Hidden until the floor is generated; a fully defeated type stays listed, faded with a struck-through `×0`. A type is highlighted when more tiles are marked than monsters remain. On narrow screens the marked suffix compacts to `(2)` so the legend stays one line; the accessible label keeps the full "2 marked" wording.
    - **Mark picker:** long-press, right-click or a Flag-mode tap opens a small popover on the tile with 🚩 unknown, the floor's monsters (emoji + power) and ✕ clear. 44 px buttons, current mark highlighted, fully on screen, closes on outside tap or Escape.
    - **First-play hint:** a dismissible banner ("Numbers show the total power of nearby monsters. Rats = 1, Bats = 2…") with an × button. It replaces the message line while visible so the board keeps its size on a 360×640 screen, and is dismissed by × or by the first reveal; dismissal is remembered in settings.
    - **Board:** centred, as large as the viewport allows, square tiles. Marked tiles keep the hidden background and show the mark (see §2.10).
-   - **Bottom bar:** 🚩 Flag mode toggle, 📜 Scroll (count), 🎯 Remaining-power assist toggle, ↻ New run. The assist toggle is a stand-in for the M3 settings menu.
+   - **Bottom bar:** 🚩 Flag mode toggle, 📜 Scroll (count), ⚙️ Settings. The settings menu holds the remaining-power assist, New run and Quit to title, keeping the bar to three 44 px buttons.
    - **Message line:** short feedback ("A Bat bit you for 2!", "+3 gold", "Level up!").
-3. **Floor summary → Shop screen.**
-4. **Game Over screen** and **Victory screen** with run stats and "Play again".
+3. **Floor summary + Shop screen.** One screen shows the floor's monsters slain, gold earned, tiles revealed, HP/shield and the clear bonus, followed by the four shop offers and gold/spend total. Each offer is one purchase per visit.
+4. **Game Over screen** and **Victory screen** with run stats (floor, level, gold left/earned/spent, monsters slain, tiles revealed, seed) and "Play again" / "Title".
 
 ### Visual feedback (keep it simple, CSS-driven)
 - Flip animation when revealing (CSS 3D rotate or scale, ≤150 ms; cascades staggered slightly).
@@ -208,7 +210,7 @@ Use a **seeded PRNG** (e.g. mulberry32) so runs are reproducible from a seed. St
 ### 7.1 Principles
 - **Game logic is pure:** functions take a state plus an action and return a new state plus a list of **events** (e.g. `{type:'damaged', amount:2}`). No DOM, no `Math.random` (use the seeded RNG), no timers.
 - **The UI layer** renders from state and plays animations/sounds from events.
-- **Input is device-agnostic:** touch, mouse and keyboard all map to the same actions (`reveal(i)`, `setMark(i, mark)`, `useScroll(i)`, `collect(i)`, `descend()`, `buy(offerId)`).
+- **Input is device-agnostic:** touch, mouse and keyboard all map to the same actions (`reveal(i)`, `setMark(i, mark)`, `useScroll(i)`, `collect(i)`, `descend()`, `buy(offerId)`, `leaveShop()`).
 - **One tap, one resolver:** a tile tap calls `reveal(i)`, which reveals a hidden tile (fighting a monster immediately), fights a revealed live monster, or collects a revealed item. The smaller actions remain available for tests and future UI.
 
 ### 7.2 Folder structure
@@ -233,6 +235,7 @@ flip-dungeon/
 │  │  ├─ render.ts    # board + HUD rendering
 │  │  ├─ input.ts     # tap / long-press / right-click / keyboard
 │  │  ├─ screens.ts   # title, shop, game over, victory
+│  │  ├─ settings.ts  # ⚙️ settings menu (assist, new run, quit)
 │  │  ├─ effects.ts   # animations from events
 │  │  ├─ audio.ts     # optional web-audio blips
 │  │  └─ sprites.ts   # content → emoji/visual mapping
@@ -250,6 +253,7 @@ flip-dungeon/
 type MonsterId = 'rat' | 'bat' | 'skeleton' | 'goblin' | 'ghost' | 'ogre' | 'dragon';
 type TileMark = 'unknown' | MonsterId;
 type ItemId = 'gold' | 'potion' | 'shield' | 'scroll' | 'heart' | 'chest';
+type ShopOfferId = 'potion' | 'scroll' | 'shield' | 'maxHp';
 
 type TileContent =
   | { kind: 'empty' }
@@ -271,6 +275,10 @@ interface Player {
 
 type Status = 'awaitingFirstTap' | 'playing' | 'shop' | 'dead' | 'won';
 
+interface RunStats {
+  monstersSlain: number; goldEarned: number; goldSpent: number; tilesRevealed: number;
+}
+
 interface GameState {
   version: number;          // save format version
   runSeed: number;
@@ -279,7 +287,9 @@ interface GameState {
   tiles: Tile[];            // index = y * width + x
   player: Player;
   status: Status;
-  stats: { monstersSlain: number; goldEarned: number; tilesRevealed: number };
+  stats: RunStats;
+  floorStartStats: RunStats; // baseline for the floor summary
+  shopBought: ShopOfferId[]; // current between-floor shop stock
   causeOfDeath?: MonsterId;
 }
 
@@ -288,6 +298,11 @@ type GameEvent =
   | { type: 'fought'; index: number; monster: MonsterId; damage: number; absorbed: number; xp: number }
   | { type: 'collected'; index: number; item: ItemId; amount?: number }
   | { type: 'levelUp'; level: number }
+  | { type: 'scrollUsed'; index: number }
+  | { type: 'bought'; offer: ShopOfferId; price: number }
+  | { type: 'shopOpened'; floor: number }
+  | { type: 'descended'; floor: number }
+  | { type: 'chestAppeared'; index: number }
   | { type: 'died' } | { type: 'floorCleared' } | { type: 'won' };
 ```
 
@@ -338,6 +353,7 @@ type GameEvent =
 ### Milestone 3: Shop, win condition, screens
 - Shop between floors (§2.8) with purchase validation; floor 10 Dragon + chest victory; title screen; floor summary; Victory screen; run stats.
 - **Tests:** can't buy without enough gold; shield purchase respects cap; the chest appears only after the Dragon is defeated; opening the chest sets `won`.
+- **Implemented:** title screen (session best, no Continue until M4), a combined floor-summary + shop screen, one purchase per offer per visit, the ⚙️ settings menu (assist/new run/quit), the Dragon chest victory and run stats on both end screens.
 - **Done when:** a complete run can be won or lost and you can start a new one from the title screen.
 
 ### Milestone 4: Persistence
@@ -362,6 +378,8 @@ type GameEvent =
 - [ ] Desktop Chrome/Firefox/Safari/Edge: left-click reveal, right-click mark picker (no context menu), number/F/0 shortcuts, window resizing re-fits the board.
 - [ ] Small screen (360×640) and large screen (1920×1080): board fits without scrolling and tiles are ≥44 px on mobile.
 - [ ] Refresh mid-run resumes correctly (from M4).
+- [ ] Shop: each offer can be bought once, disabled offers explain why, gold/spend update immediately, and the summary + shop fit a 360×640 screen without scrolling.
+- [ ] Victory: the Dragon leaves a chest, opening it shows the Victory screen with run stats; title/settings/new-run/quit flows work.
 - [ ] Use Chrome DevTools device emulation during development, but always confirm on a **real phone** too (run `npm run dev -- --host` and open the LAN URL on the phone).
 
 ---
