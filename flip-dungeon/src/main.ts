@@ -13,22 +13,27 @@ import type { Difficulty, GameEvent, GameState, TileMark } from './game/types';
 import {
   clearRun,
   dismissHint,
-  isAssistEnabled,
-  isHintDismissed,
   loadRun,
   readBestResult,
+  readSettings,
   readUnlocks,
   recordRun,
   saveRun,
   setAssistEnabled,
+  setMotionSetting,
+  setSoundEnabled,
   unlockAllDifficulties,
   type BestResult,
+  type MotionSetting,
 } from './storage';
+import { openHowToPlay } from './ui/howToPlay';
 import { attachBoardInput } from './ui/input';
 import { openMarkPicker, type MarkPickerMonster } from './ui/markPicker';
+import { applyMotionPreference, watchSystemMotion } from './ui/motion';
 import { GameView } from './ui/render';
 import { showConfirm, showGameOver, showShop, showTitle, showVictory } from './ui/screens';
 import { openSettings } from './ui/settings';
+import { sound } from './ui/sound';
 import { ITEM_NAMES, ITEM_SPRITES, MONSTER_SPRITES } from './ui/sprites';
 
 function randomSeed(): number {
@@ -127,15 +132,23 @@ function describeResult(before: GameState, after: GameState, events: GameEvent[]
   return '';
 }
 
+function revealedIndices(events: GameEvent[]): number[] {
+  const revealed = events.find((event) => event.type === 'revealed');
+  return revealed?.type === 'revealed' ? revealed.indices : [];
+}
+
 class Game {
   private state!: GameState;
   private flagMode = false;
   private scrollMode = false;
   private assist: boolean;
   private hintShown: boolean;
+  private soundEnabled: boolean;
+  private motion: MotionSetting;
   private runEnded = false;
   private view: GameView | null = null;
   private detachInput: (() => void) | null = null;
+  private endTimer: number | null = null;
   private best: BestResult;
   private unlocks: Difficulty[];
   private selectedDifficulty: Difficulty = 'normal';
@@ -145,8 +158,17 @@ class Game {
 
   constructor(root: HTMLElement) {
     this.root = root;
-    this.assist = isAssistEnabled();
-    this.hintShown = !isHintDismissed();
+    const settings = readSettings();
+    this.assist = settings.remainingPowerAssist;
+    this.hintShown = !settings.hintDismissed;
+    this.soundEnabled = settings.sound;
+    this.motion = settings.motion;
+    sound.setEnabled(this.soundEnabled);
+    applyMotionPreference(this.motion);
+    watchSystemMotion(() => {
+      if (this.motion === 'system') applyMotionPreference(this.motion);
+    });
+    this.installAudioUnlock();
 
     if (import.meta.env.DEV) {
       const dev = readDevOptions(window.location.search);
@@ -165,9 +187,19 @@ class Game {
   private teardownGame(): void {
     this.detachInput?.();
     this.detachInput = null;
+    if (this.endTimer !== null) {
+      window.clearTimeout(this.endTimer);
+      this.endTimer = null;
+    }
     this.view?.destroy();
     this.view = null;
     this.root.replaceChildren();
+  }
+
+  private installAudioUnlock(): void {
+    const unlock = (): void => sound.unlock();
+    document.addEventListener('pointerdown', unlock, { once: true, capture: true });
+    document.addEventListener('keydown', unlock, { once: true, capture: true });
   }
 
   private showTitleScreen(): void {
@@ -199,6 +231,7 @@ class Game {
       },
       onNewRun: () => this.promptNewRun(),
       onContinue: () => this.continueRun(),
+      onHowToPlay: () => openHowToPlay(),
     });
   }
 
@@ -239,7 +272,7 @@ class Game {
 
     if (state.status === 'dead' || state.status === 'won') {
       this.view?.setHintVisible(false);
-      this.checkRunEnd();
+      this.checkRunEnd(true);
       return;
     }
 
@@ -269,12 +302,16 @@ class Game {
     this.render();
   }
 
-  private render(): void {
-    this.view?.update(this.state, {
-      flagMode: this.flagMode,
-      scrollMode: this.scrollMode,
-      assist: this.assist,
-    });
+  private render(revealed: readonly number[] = []): void {
+    this.view?.update(
+      this.state,
+      {
+        flagMode: this.flagMode,
+        scrollMode: this.scrollMode,
+        assist: this.assist,
+      },
+      revealed,
+    );
   }
 
   /**
@@ -327,10 +364,89 @@ class Game {
 
     this.state = result.state;
     saveRun(this.state);
-    this.render();
+    this.render(revealedIndices(result.events));
     this.hideHint();
     this.view?.setMessage(describeResult(before, this.state, result.events));
+    this.playFeedback(before, this.state, result.events);
     this.checkRunEnd();
+  }
+
+  private playFeedback(before: GameState, after: GameState, events: GameEvent[]): void {
+    const revealed = events.find((event) => event.type === 'revealed');
+    if (revealed?.type === 'revealed' && revealed.indices.length > 0) {
+      sound.play('flip');
+    }
+
+    const fought = events.find((event) => event.type === 'fought');
+    if (fought?.type === 'fought') {
+      sound.play('hit');
+      if (fought.damage > 0) {
+        this.view?.playDamage();
+        this.view?.showFloatingText(`−${fought.damage} ❤️`, 'hp', 'negative');
+      }
+      if (fought.absorbed > 0) {
+        this.view?.showFloatingText(`−${fought.absorbed} 🛡️`, 'shield', 'negative');
+      }
+    }
+
+    const collected = events.find((event) => event.type === 'collected');
+    if (collected?.type === 'collected') {
+      sound.play('pickup');
+      switch (collected.item) {
+        case 'gold':
+          this.view?.showFloatingText(`+${collected.amount ?? 0} 💰`, 'gold', 'gold');
+          break;
+        case 'potion': {
+          const healed = after.player.hp - before.player.hp;
+          if (healed > 0) {
+            this.view?.playHeal();
+            this.view?.showFloatingText(`+${healed} ❤️`, 'hp', 'positive');
+          }
+          break;
+        }
+        case 'shield': {
+          const gained = after.player.shield - before.player.shield;
+          if (gained > 0) {
+            this.view?.playHeal();
+            this.view?.showFloatingText(`+${gained} 🛡️`, 'shield', 'positive');
+          } else {
+            this.view?.showFloatingText(`+${collected.amount ?? 3} 💰`, 'gold', 'gold');
+          }
+          break;
+        }
+        case 'heart': {
+          const gained = after.player.maxHp - before.player.maxHp;
+          this.view?.playHeal();
+          this.view?.showFloatingText(`+${gained} ❤️`, 'hp', 'positive');
+          break;
+        }
+        case 'scroll':
+          this.view?.showFloatingText('+1 📜', 'scroll', 'positive');
+          break;
+        case 'chest':
+          break;
+      }
+    }
+
+    if (events.some((event) => event.type === 'levelUp')) {
+      sound.play('levelup');
+      this.view?.playLevelUp();
+      this.view?.showFloatingText('Level up!', 'level', 'level');
+    }
+
+    if (events.some((event) => event.type === 'chestAppeared')) {
+      sound.play('dragon');
+      this.view?.playVictoryMoment('dragon');
+    }
+
+    if (events.some((event) => event.type === 'won')) {
+      sound.play('victory');
+      this.view?.playVictoryMoment('chest');
+    }
+
+    if (events.some((event) => event.type === 'died')) {
+      sound.play('death');
+    }
   }
 
   private describeNoop(index: number): void {
@@ -438,7 +554,12 @@ class Game {
 
     openSettings({
       assist: this.assist,
+      sound: this.soundEnabled,
+      motion: this.motion,
       onToggleAssist: (enabled) => this.setAssist(enabled),
+      onToggleSound: (enabled) => this.setSound(enabled),
+      onChangeMotion: (motion) => this.setMotion(motion),
+      onHowToPlay: () => openHowToPlay(),
       onNewRun: () => this.promptNewRun(),
       onQuitToTitle: () => this.promptQuitToTitle(),
     });
@@ -448,6 +569,19 @@ class Game {
     this.assist = enabled;
     setAssistEnabled(enabled);
     this.render();
+  }
+
+  private setSound(enabled: boolean): void {
+    this.soundEnabled = enabled;
+    setSoundEnabled(enabled);
+    sound.setEnabled(enabled);
+    if (enabled) sound.unlock();
+  }
+
+  private setMotion(motion: MotionSetting): void {
+    this.motion = motion;
+    setMotionSetting(motion);
+    applyMotionPreference(motion);
   }
 
   private toggleScrollMode(): void {
@@ -491,10 +625,11 @@ class Game {
     this.state = result.state;
     this.scrollMode = false;
     saveRun(this.state);
-    this.render();
+    const revealed = revealedIndices(result.events);
+    this.render(revealed);
+    sound.play('scroll');
 
-    const revealed = result.events.find((event) => event.type === 'revealed');
-    const count = revealed?.type === 'revealed' ? revealed.indices.length : 0;
+    const count = revealed.length;
     this.view?.setMessage(
       count > 0 ? `The scroll reveals ${count} tiles.` : 'Nothing new in that area.',
     );
@@ -535,7 +670,10 @@ class Game {
         const before = this.state;
         const result = buy(before, offerId);
         this.state = result.state;
-        if (this.state !== before) saveRun(this.state);
+        if (this.state !== before) {
+          saveRun(this.state);
+          sound.play('buy');
+        }
         return this.state;
       },
       onContinue: () => this.finishShop(),
@@ -585,7 +723,7 @@ class Game {
     });
   }
 
-  private checkRunEnd(): void {
+  private checkRunEnd(immediate = false): void {
     if (this.runEnded) return;
     if (this.state.status !== 'dead' && this.state.status !== 'won') return;
 
@@ -603,8 +741,21 @@ class Game {
       onRestart: () => this.startRun(),
       onTitle: () => this.finishRunToTitle(),
     };
-    if (this.state.status === 'dead') showGameOver(this.state, options);
-    else showVictory(this.state, options);
+    if (this.state.status === 'dead') {
+      showGameOver(this.state, options);
+      return;
+    }
+
+    if (immediate) {
+      showVictory(this.state, options);
+      return;
+    }
+
+    // Give the Dragon/chest moment a beat before the result screen covers it.
+    this.endTimer = window.setTimeout(() => {
+      this.endTimer = null;
+      if (this.state.status === 'won') showVictory(this.state, options);
+    }, 900);
   }
 
   /** A finished run's end screen has been dismissed; drop its Continue save. */

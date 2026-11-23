@@ -204,7 +204,7 @@ Difficulty is a set of modifiers applied on top of the base floor table (§4.2),
 4. **Game Over screen** and **Victory screen** with run stats (floor, level, gold left/earned/spent, monsters slain, tiles revealed, seed) and "Play again" / "Title".
 
 ### Visual feedback (keep it simple, CSS-driven)
-- Flip animation when revealing (CSS 3D rotate or scale, ≤150 ms; cascades staggered slightly).
+- Flip animation when revealing (CSS 3D rotate or scale, about 240 ms; cascades staggered by 18 ms per tile up to 220 ms).
 - Screen/tile shake and red flash when damaged; green flash on heal; gold sparkle on level up.
 - Number colours like classic Minesweeper (1 blue, 2 green, 3 red, 4 navy, 5 maroon, 6+ teal/black). Ensure good contrast.
 - **Tile layout:** deduction numbers are full-size and colour-coded in the centre. Uncollected items, live monsters and stairs keep the icon centred with a larger, high-contrast corner badge (about 40% of the main number size, minimum 12px); defeated monsters show a full-size faded emoji (greyscale, ~28% opacity) behind the centred number, and collected items render like empty tiles with no icon or tint.
@@ -215,8 +215,8 @@ Difficulty is a set of modifiers applied on top of the base floor table (§4.2),
 ### Art
 - MVP uses **emoji plus CSS-styled tiles**. All visuals for content types come from one mapping in `src/ui/sprites.ts` so they can be swapped for pixel art later.
 
-### Sound (optional, Milestone 5)
-- Tiny Web Audio "blip" sounds generated in code (no audio files): flip, hit, pickup, level up, death. Start the audio context only after the first user interaction (required by iOS). Mute toggle saved in settings.
+### Sound (implemented in Milestone 5)
+- Tiny Web Audio "blip" sounds generated in code (no audio files): flip, hit, pickup, level up, death, victory, Dragon, scroll and buy. Start the audio context only after the first user interaction (required by iOS). Mute toggle saved in settings.
 
 ---
 
@@ -404,8 +404,9 @@ type GameEvent =
 - **Sim:** every bot on every mode; final table in §4.4. All targets met (INFO).
 
 ### Milestone 5: Juice & polish
-- Flip animation, damage shake/flash, level-up effect, floating "+3 💰" / "-2 ❤️" numbers, optional web-audio blips with mute, reduced-motion support, How to Play overlay (3–4 short illustrated steps).
-- **Done when:** the game feels responsive and satisfying, and reduced motion disables shake/flip.
+- **Implemented:** CSS flip animation with staggered reveal order (18 ms per tile, capped at 220 ms); red damage flash + screen shake; green heal flash; gold level-up flash and HUD pop; floating `+3 💰` / `−2 ❤️` text; distinct Dragon-defeat and chest-opening banners; generated Web Audio blips for flip, hit, pickup, level-up, death, victory, Dragon, scroll and buy, unlocked on the first pointer/key gesture; Settings sound toggle; tri-state motion setting (`system` / `reduced` / `full`) that defaults to the OS preference and exposes a `data-motion` CSS hook; 4-step How to Play overlay from the title and Settings, guarded against ghost clicks; board top-aligned below the HUD with width/height-aware tile sizing (min 24 px, max 72 px) so tall phones grow tiles and keep spare space near the bottom controls.
+- **Tests:** settings persistence for sound/motion; `resolveMotion` precedence; manual 360×640, 360×800 and 1920×1080 touch/desktop checks covering title, How to Play, settings, board fit, flip/damage/heal/level-up/Dragon/chest effects, audio unlock/mute and reduced motion.
+- **Done when:** the game feels responsive and satisfying; reduced motion disables shake/flip; audio is optional and starts only after interaction.
 
 ### Milestone 6: PWA & deployment
 - `vite-plugin-pwa`: manifest (name, icons 192/512, theme colour, `display: standalone`, portrait orientation), offline caching of the app shell.
@@ -427,6 +428,10 @@ type GameEvent =
 - [ ] Difficulty picker: Easy/Normal start unlocked; Hard/Hell show 🔒 and the correct “Win on … to unlock” hint; the chain persists, per-mode bests are correct, and `?unlockAll=1` unlocks all in dev.
 - [ ] Difficulty in play: starting HP/level-up heal/Dragon power/potions/scroll cap/shop schedule match §4.4; a no-shop floor shows summary + Continue; a scroll at the cap converts to +2 gold and the shop scroll offer is disabled.
 - [ ] Mobile ghost clicks: tapping revealed stairs opens the descend confirmation and it stays open; the same holds for mark picker, settings, New Run, shop/summary, Game Over and Victory.
+- [ ] How to Play opens from the title and Settings, shows 4 steps, and survives a ghost tap on its backdrop.
+- [ ] Sound starts only after the first tap; the Settings mute toggle stops blips and the choice persists.
+- [ ] Reduced motion follows the OS by default; the Settings System/Reduced/Full override changes flip/shake immediately.
+- [ ] Tall phone (360×800): the board stays top-aligned, tiles grow to the width limit, and the spare space sits above the bottom controls.
 - [ ] Use Chrome DevTools device emulation during development, but always confirm on a **real phone** too (run `npm run dev -- --host` and open the LAN URL on the phone).
 
 ---

@@ -162,6 +162,7 @@ export interface TitleOptions {
   onSelectDifficulty: (difficulty: Difficulty) => void;
   onNewRun: () => void;
   onContinue: () => void;
+  onHowToPlay: () => void;
 }
 
 /** Title screen (§5.1). Continue appears only when a valid saved run exists. */
@@ -231,17 +232,10 @@ export function showTitle(root: HTMLElement, options: TitleOptions): void {
               : ''
           }
           <button type="button" class="btn${options.canContinue ? '' : ' btn-primary'}" data-new-run>New Run</button>
+          <button type="button" class="btn title-howto-button" data-how-to-play>How to Play</button>
         </div>
         <p class="title-best">${best}</p>
         <p class="title-record">${record}</p>
-        <section class="howto" aria-labelledby="howto-title">
-          <h2 id="howto-title">How to play</h2>
-          <ol>
-            <li>Tap a tile to flip it. The number is the total power of monsters around it.</li>
-            <li>Tap revealed loot to pick it up. Scrolls reveal a 3×3 area without a fight.</li>
-            <li>Find the stairs, shop between floors, and open the chest after the Dragon falls.</li>
-          </ol>
-        </section>
       </main>
     </div>
   `;
@@ -259,6 +253,9 @@ export function showTitle(root: HTMLElement, options: TitleOptions): void {
   });
   root.querySelector<HTMLButtonElement>('[data-new-run]')?.addEventListener('click', () => {
     options.onNewRun();
+  });
+  root.querySelector<HTMLButtonElement>('[data-how-to-play]')?.addEventListener('click', () => {
+    options.onHowToPlay();
   });
 
   (

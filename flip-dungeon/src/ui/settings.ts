@@ -1,13 +1,19 @@
+import type { MotionSetting } from '../storage';
 import { guardGhostClicks } from './clickGuard';
 
 export interface SettingsOptions {
   assist: boolean;
+  sound: boolean;
+  motion: MotionSetting;
   onToggleAssist: (enabled: boolean) => void;
+  onToggleSound: (enabled: boolean) => void;
+  onChangeMotion: (motion: MotionSetting) => void;
+  onHowToPlay: () => void;
   onNewRun: () => void;
   onQuitToTitle: () => void;
 }
 
-/** Small in-game settings menu (⚙️). M3 keeps the assist toggle here. */
+/** Small in-game settings menu. */
 export function openSettings(options: SettingsOptions): void {
   const overlay = document.createElement('div');
   overlay.className = 'overlay settings-overlay';
@@ -20,13 +26,32 @@ export function openSettings(options: SettingsOptions): void {
   dialog.innerHTML = `
     <h2 id="settings-title">Settings</h2>
     <label class="settings-row">
-      <span class="settings-text">
+      <span class="settings-copy">
         <span class="settings-name">Remaining-power assist</span>
-        <span class="settings-detail">Subtract revealed monsters and your marks from the numbers.</span>
+        <span class="settings-detail">Subtract monsters and marks from nearby numbers.</span>
       </span>
-      <input type="checkbox" class="settings-toggle" data-assist ${options.assist ? 'checked' : ''} />
+      <input class="settings-check" type="checkbox" data-assist ${options.assist ? 'checked' : ''} />
+    </label>
+    <label class="settings-row">
+      <span class="settings-copy">
+        <span class="settings-name">Sound effects</span>
+        <span class="settings-detail">Generated blips for flips, hits, loot and victories.</span>
+      </span>
+      <input class="settings-check" type="checkbox" data-sound ${options.sound ? 'checked' : ''} />
+    </label>
+    <label class="settings-row settings-row--select">
+      <span class="settings-copy">
+        <span class="settings-name">Motion</span>
+        <span class="settings-detail">Follow the device, or reduce/allow animations.</span>
+      </span>
+      <select class="settings-select" data-motion aria-label="Motion preference">
+        <option value="system" ${options.motion === 'system' ? 'selected' : ''}>System</option>
+        <option value="reduce" ${options.motion === 'reduce' ? 'selected' : ''}>Reduced</option>
+        <option value="full" ${options.motion === 'full' ? 'selected' : ''}>Full</option>
+      </select>
     </label>
     <div class="settings-actions">
+      <button type="button" class="btn" data-how-to-play>How to play</button>
       <button type="button" class="btn" data-new-run>↻ New run</button>
       <button type="button" class="btn" data-quit-title>Quit to title</button>
     </div>
@@ -50,9 +75,24 @@ export function openSettings(options: SettingsOptions): void {
     close();
   }
 
-  const toggle = dialog.querySelector<HTMLInputElement>('[data-assist]')!;
-  toggle.addEventListener('change', () => options.onToggleAssist(toggle.checked));
+  const assist = dialog.querySelector<HTMLInputElement>('[data-assist]');
+  assist?.addEventListener('change', () => options.onToggleAssist(assist.checked));
 
+  const sound = dialog.querySelector<HTMLInputElement>('[data-sound]');
+  sound?.addEventListener('change', () => options.onToggleSound(sound.checked));
+
+  const motion = dialog.querySelector<HTMLSelectElement>('[data-motion]');
+  motion?.addEventListener('change', () => {
+    const value = motion.value;
+    if (value === 'system' || value === 'reduce' || value === 'full') {
+      options.onChangeMotion(value);
+    }
+  });
+
+  dialog.querySelector<HTMLButtonElement>('[data-how-to-play]')?.addEventListener('click', () => {
+    close();
+    options.onHowToPlay();
+  });
   dialog.querySelector<HTMLButtonElement>('[data-new-run]')?.addEventListener('click', () => {
     close();
     options.onNewRun();
@@ -67,5 +107,5 @@ export function openSettings(options: SettingsOptions): void {
   });
   document.addEventListener('keydown', onKeyDown);
 
-  toggle.focus();
+  assist?.focus();
 }

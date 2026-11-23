@@ -71,8 +71,13 @@ function powerMarkup(power: number, assist: boolean): string {
   return `<span class="${classes.join(' ')}">${power}</span>`;
 }
 
+export type FloatingTarget = 'hp' | 'shield' | 'gold' | 'scroll' | 'level';
+export type FlashKind = 'damage' | 'heal' | 'levelup' | 'victory';
+export type MomentKind = 'dragon' | 'chest';
+
 export class GameView {
   readonly board: HTMLElement;
+  private readonly gameEl: HTMLElement;
   private readonly boardWrap: HTMLElement;
   private readonly legendEl: HTMLElement;
   private readonly hintEl: HTMLElement;
@@ -159,6 +164,7 @@ export class GameView {
       </div>
     `;
 
+    this.gameEl = root.querySelector<HTMLElement>('.game')!;
     this.board = root.querySelector<HTMLElement>('[data-board]')!;
     this.boardWrap = root.querySelector<HTMLElement>('[data-board-wrap]')!;
     this.legendEl = root.querySelector<HTMLElement>('[data-legend]')!;
@@ -200,9 +206,12 @@ export class GameView {
     this.resizeObserver.disconnect();
     window.removeEventListener('resize', this.onWindowResize);
     window.removeEventListener('orientationchange', this.onWindowResize);
+    document
+      .querySelectorAll('.effect-flash, .moment-banner, .floating-text')
+      .forEach((element) => element.remove());
   }
 
-  update(state: GameState, mode: GameViewMode): void {
+  update(state: GameState, mode: GameViewMode, revealed: readonly number[] = []): void {
     this.floorEl.textContent = String(state.floor);
     this.difficultyEl.textContent = DIFFICULTIES[state.difficulty].name;
     this.difficultyEl.title = `${DIFFICULTIES[state.difficulty].name} difficulty`;
@@ -231,8 +240,11 @@ export class GameView {
       this.buildBoard(state);
     }
 
+    const revealOrder = new Map<number, number>();
+    revealed.forEach((index, order) => revealOrder.set(index, order));
+
     for (let index = 0; index < state.tiles.length; index += 1) {
-      this.paintTile(this.buttons[index]!, state, index, mode.assist);
+      this.paintTile(this.buttons[index]!, state, index, mode.assist, revealOrder.get(index));
     }
 
     this.fit();
@@ -254,6 +266,91 @@ export class GameView {
   setHintVisible(visible: boolean): void {
     this.hintEl.hidden = !visible;
     this.messageEl.hidden = visible;
+  }
+
+  /** A short floating number near the HUD element it belongs to. */
+  showFloatingText(
+    text: string,
+    target: FloatingTarget,
+    tone: 'positive' | 'negative' | 'gold' | 'level' = 'positive',
+  ): void {
+    const anchor = this.anchorFor(target);
+    if (!anchor) return;
+
+    const rect = anchor.getBoundingClientRect();
+    const bubble = document.createElement('div');
+    bubble.className = `floating-text floating-text--${tone}`;
+    bubble.textContent = text;
+    bubble.style.left = `${rect.left + rect.width / 2}px`;
+    bubble.style.top = `${rect.top}px`;
+    document.body.appendChild(bubble);
+
+    const remove = (): void => bubble.remove();
+    bubble.addEventListener('animationend', remove, { once: true });
+    window.setTimeout(remove, 1400);
+  }
+
+  playDamage(): void {
+    this.playFlash('damage');
+    this.playShake();
+  }
+
+  playHeal(): void {
+    this.playFlash('heal');
+  }
+
+  playLevelUp(): void {
+    this.playFlash('levelup');
+    this.levelGroup.classList.remove('is-level-up');
+    void this.levelGroup.offsetWidth;
+    this.levelGroup.classList.add('is-level-up');
+    window.setTimeout(() => this.levelGroup.classList.remove('is-level-up'), 700);
+  }
+
+  playVictoryMoment(kind: MomentKind): void {
+    const banner = document.createElement('div');
+    banner.className = `moment-banner moment-banner--${kind}`;
+    banner.setAttribute('role', 'status');
+    banner.innerHTML =
+      kind === 'dragon'
+        ? '<span class="moment-icon" aria-hidden="true">🐉</span><strong>The Dragon falls!</strong><span>A treasure chest appears.</span>'
+        : '<span class="moment-icon" aria-hidden="true">🎁</span><strong>Treasure!</strong><span>You escape the dungeon.</span>';
+    document.body.appendChild(banner);
+    this.playFlash('victory');
+
+    const remove = (): void => banner.remove();
+    banner.addEventListener('animationend', remove, { once: true });
+    window.setTimeout(remove, 1800);
+  }
+
+  private anchorFor(target: FloatingTarget): HTMLElement | null {
+    switch (target) {
+      case 'hp':
+        return this.hpGroup;
+      case 'shield':
+        return this.shieldGroup;
+      case 'gold':
+        return this.goldGroup;
+      case 'scroll':
+        return this.scrollButton;
+      case 'level':
+        return this.levelGroup;
+    }
+  }
+
+  private playShake(): void {
+    this.gameEl.classList.remove('is-damaged');
+    void this.gameEl.offsetWidth;
+    this.gameEl.classList.add('is-damaged');
+    window.setTimeout(() => this.gameEl.classList.remove('is-damaged'), 400);
+  }
+
+  private playFlash(kind: FlashKind): void {
+    const flash = document.createElement('div');
+    flash.className = `effect-flash effect-flash--${kind}`;
+    flash.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(flash);
+    window.setTimeout(() => flash.remove(), 900);
   }
 
   private renderHud(state: GameState): void {
@@ -345,6 +442,7 @@ export class GameView {
     state: GameState,
     index: number,
     assist: boolean,
+    revealOrder?: number,
   ): void {
     const tile = state.tiles[index]!;
     const row = Math.floor(index / state.width) + 1;
@@ -390,6 +488,13 @@ export class GameView {
 
       const sprite = collected ? null : spriteFor(content);
       button.innerHTML = `${sprite ? `<span class="sprite">${sprite}</span>` : ''}${powerMarkup(shownPower, assist)}`;
+    }
+
+    if (revealOrder !== undefined) {
+      classes.push('tile--flip');
+      button.style.animationDelay = `${Math.min(revealOrder * 18, 220)}ms`;
+    } else {
+      button.style.animationDelay = '';
     }
 
     button.className = classes.join(' ');

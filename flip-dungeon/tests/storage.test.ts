@@ -6,16 +6,21 @@ import {
   clearRun,
   decodeRun,
   dismissHint,
+  getMotionSetting,
   isAssistEnabled,
   isGameState,
   isHintDismissed,
+  isSoundEnabled,
   loadRun,
   mergeBest,
   readBestResult,
+  readSettings,
   readUnlocks,
   recordRun,
   saveRun,
   setAssistEnabled,
+  setMotionSetting,
+  setSoundEnabled,
   unlockAllDifficulties,
 } from '../src/storage';
 
@@ -292,15 +297,21 @@ describe('difficulty unlocks', () => {
 });
 
 describe('settings', () => {
-  it('persists the assist and hint flags', () => {
+  it('persists the assist, hint, sound and motion flags', () => {
     expect(isAssistEnabled()).toBe(false);
     expect(isHintDismissed()).toBe(false);
+    expect(isSoundEnabled()).toBe(true);
+    expect(getMotionSetting()).toBe('system');
 
     setAssistEnabled(true);
     dismissHint();
+    setSoundEnabled(false);
+    setMotionSetting('reduce');
 
     expect(isAssistEnabled()).toBe(true);
     expect(isHintDismissed()).toBe(true);
+    expect(isSoundEnabled()).toBe(false);
+    expect(getMotionSetting()).toBe('reduce');
   });
 
   it('falls back to defaults for corrupt settings', () => {
@@ -308,5 +319,27 @@ describe('settings', () => {
 
     expect(isAssistEnabled()).toBe(false);
     expect(isHintDismissed()).toBe(false);
+    expect(isSoundEnabled()).toBe(true);
+    expect(getMotionSetting()).toBe('system');
+    expect(readSettings()).toEqual({
+      hintDismissed: false,
+      remainingPowerAssist: false,
+      sound: true,
+      motion: 'system',
+    });
+  });
+
+  it('repairs invalid motion values without losing other settings', () => {
+    localStorage.setItem(
+      SETTINGS_KEY,
+      JSON.stringify({ hintDismissed: true, remainingPowerAssist: true, motion: 'wild' }),
+    );
+
+    expect(readSettings()).toEqual({
+      hintDismissed: true,
+      remainingPowerAssist: true,
+      sound: true,
+      motion: 'system',
+    });
   });
 });

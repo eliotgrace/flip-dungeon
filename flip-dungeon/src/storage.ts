@@ -364,17 +364,27 @@ export function clearRun(): void {
   }
 }
 
+export type MotionSetting = 'system' | 'reduce' | 'full';
+
 export interface Settings {
   hintDismissed: boolean;
   remainingPowerAssist: boolean;
+  sound: boolean;
+  motion: MotionSetting;
 }
 
 const DEFAULT_SETTINGS: Settings = {
   hintDismissed: false,
   remainingPowerAssist: false,
+  sound: true,
+  motion: 'system',
 };
 
-function readSettings(): Settings {
+function isMotionSetting(value: unknown): value is MotionSetting {
+  return value === 'system' || value === 'reduce' || value === 'full';
+}
+
+export function readSettings(): Settings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
@@ -385,6 +395,8 @@ function readSettings(): Settings {
     return {
       hintDismissed: parsed.hintDismissed === true,
       remainingPowerAssist: parsed.remainingPowerAssist === true,
+      sound: parsed.sound !== false,
+      motion: isMotionSetting(parsed.motion) ? parsed.motion : 'system',
     };
   } catch {
     // Storage can throw in private browsing or when disabled.
@@ -414,4 +426,20 @@ export function isAssistEnabled(): boolean {
 
 export function setAssistEnabled(enabled: boolean): void {
   writeSettings({ ...readSettings(), remainingPowerAssist: enabled });
+}
+
+export function isSoundEnabled(): boolean {
+  return readSettings().sound;
+}
+
+export function setSoundEnabled(enabled: boolean): void {
+  writeSettings({ ...readSettings(), sound: enabled });
+}
+
+export function getMotionSetting(): MotionSetting {
+  return readSettings().motion;
+}
+
+export function setMotionSetting(motion: MotionSetting): void {
+  writeSettings({ ...readSettings(), motion });
 }
