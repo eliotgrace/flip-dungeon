@@ -5,6 +5,8 @@ import {
   SCROLL_RADIUS,
   getFloorConfigForDifficulty,
   hasShopAfter,
+  hasShopLater,
+  scrollCarryCap,
 } from '../src/config';
 import { buy, createRun, descend, leaveShop, reveal, useScroll } from '../src/game/actions';
 import { getArea, getNeighbours } from '../src/game/board';
@@ -122,6 +124,13 @@ function findCollectableItem(state: GameState): number {
     const tile = state.tiles[index]!;
     if (!tile.revealed || tile.content.kind !== 'item' || tile.content.collected) continue;
     if (tile.content.item === 'potion' && state.player.hp >= state.player.maxHp) continue;
+    if (
+      tile.content.item === 'scroll' &&
+      state.player.scrolls >= scrollCarryCap(state.difficulty) &&
+      !hasShopLater(state.difficulty, state.floor)
+    ) {
+      continue;
+    }
 
     const priority = ITEM_PRIORITY[tile.content.item];
     if (priority < bestPriority) {

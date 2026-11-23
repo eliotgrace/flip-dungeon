@@ -48,7 +48,7 @@ Revealed items are **not** collected automatically — the player taps a reveale
 
 | Item | Effect |
 |---|---|
-| Gold | +1 to +3 gold (rolled at generation) |
+| Gold | +1 to +3 gold (rolled at generation); not generated once no shop remains |
 | Potion | Heal 4 HP (not above max) |
 | Shield | +3 shield points (max 6; if at max, converts to +3 gold) |
 | Scroll of Sight | Added to inventory. When used: player taps a tile, revealing the 3×3 area centred on it **safely** (no combat; monsters stay alive and visible) |
@@ -58,6 +58,8 @@ Tapping a potion while at full HP does nothing: it stays on the board and is not
 
 Scrolls have a difficulty carry cap (Easy/Normal 3, Hard 2, Hell 1). A scroll at the cap cannot be picked up; it converts to +2 gold instead. The shop disables its scroll offer at the cap.
 
+**Final-floor economy:** once no shop remains in the run (currently floor 10), gold is pointless. Final-floor boards generate no gold tiles (those positions stay empty), the clear bonus is skipped, and a scroll at the carry cap stays on the board instead of converting to +2 gold. The rule is driven by "does any shop remain?" rather than hardcoding floor 10.
+
 ### 2.5 Using a scroll
 - An inventory button shows scroll count. Tapping it enters **scroll targeting mode** (clear visual state, cancel button). The next tile tap applies the scroll. Cascades still apply from every revealed `0` empty tile in the area.
 - The scroll reveals marked tiles too, clearing the mark; marks only protect against ordinary taps and cascades.
@@ -66,7 +68,7 @@ Scrolls have a difficulty carry cap (Easy/Normal 3, Hard 2, Hell 1). A scroll at
 ### 2.6 Stairs & floor progression
 - Revealing the stairs shows them. Tapping revealed stairs → confirm dialog ("Descend to floor N+1?") → **floor summary + shop** screen (§2.8) → next floor.
 - The floor summary always appears. Shop offers appear only when the difficulty schedules a shop after that floor (Easy/Normal every floor, Hard 3/6/9, Hell 5/8/9); otherwise the screen has a Continue button only.
-- **Clear bonus:** if every non-monster tile is revealed when descending, award +5 gold (scaled by the difficulty gold multiplier) and show "Floor cleared!". Monsters — hidden, marked, alive or defeated — never block the bonus, and items only need to be revealed, not collected.
+- **Clear bonus:** if every non-monster tile is revealed when descending, award +5 gold (scaled by the difficulty gold multiplier) and show "Floor cleared!". Monsters — hidden, marked, alive or defeated — never block the bonus, and items only need to be revealed, not collected. The bonus is skipped when no shop remains in the run.
 - Descending requires the stairs to be revealed; floor 10 has no stairs.
 
 ### 2.7 XP and levelling
@@ -182,10 +184,10 @@ Difficulty is a set of modifiers applied on top of the base floor table (§4.2),
 
 - Gold income is `round(base × multiplier)` (board gold, clear bonus and shield overflow). Shop prices are `max(1, round(base × price multiplier))`.
 - Hard/Hell extra monsters: `round(total × pct)` extra, spread one at a time across the monster types present in table order.
-- Scrolls beyond the cap cannot be bought (disabled with "At scroll cap") or picked up; a board scroll at the cap converts to +2 gold.
+- Scrolls beyond the cap cannot be bought (disabled with "At scroll cap") or picked up; a board scroll at the cap converts to +2 gold, except on floors with no shop later, where it stays on the board.
 - Every floor shows the floor summary. The shop section only appears on scheduled floors; otherwise the screen has a Continue button and no offers.
 - **Tuning note:** the first run of the requested presets gave Easy 99.7%, Normal 99.6%, Hard 99.6%, Hell 0.0%. Hard was far too easy and Hell was unwinnable (the oracle reached floor 10 in every mode but could not beat the Dragon). Only preset modifiers were changed: Hard went from 0.6 gold / 1.5 prices / −1 potion / 3 heal / 10 HP / 18 Dragon to 0.45 / 1.4 / half potions / 4 heal / 8 HP / 15 Dragon; Hell went from one shop / 1.5 prices / half potions / 8 HP / 22 Dragon to shops 5/8/9 / 1.45 prices / base potions / 8 HP / 25 Dragon. The base floor table is unchanged.
-- **Final sim (1,000 seeded runs per bot per mode):** Easy 99.7%, Normal 99.6%, Hard 61.4%, Hell 49.1% oracle chest wins; blind median floor 6/6/4/3; oracle floors 8–10 HP loss 36.5/48.7/28.8/48.9%; oracle fought 57.3/55.2/30.5/38.4%. All difficulty targets are INFO and met, including strict win-rate ordering.
+- **Final sim (1,000 seeded runs per bot per mode, after final-floor gold changes):** Easy 99.7%, Normal 99.5%, Hard 61.4%, Hell 49.7% oracle chest wins; blind median floor 6/6/4/3; oracle floors 8–10 HP loss 36.4/48.7/28.8/48.9%; oracle fought 57.3/55.2/30.5/38.4%. All difficulty targets are INFO and met, including strict win-rate ordering.
 
 ---
 
@@ -400,7 +402,8 @@ type GameEvent =
 - Four data-driven presets in `config.ts` (Easy/Normal/Hard/Hell) modify the base table (§4.4): shops, gold/price multipliers, potions, scroll cap/board scrolls, extra monsters, level-up heal, starting HP and Dragon power.
 - Title picker with locked modes, unlock chain (Normal win → Hard, Hard win → Hell), per-mode bests, `?unlockAll=1` dev switch.
 - No-shop floors still show the floor summary with Continue; scroll offers and board pickups respect the carry cap.
-- **Tests:** modifier application, scroll cap conversion/disabled offer, shop scheduling, unlock chain/persistence, per-difficulty bests, save difficulty.
+- Final-floor economy: once no shop remains, boards skip gold, the clear bonus is skipped, and capped scrolls stay on the board.
+- **Tests:** modifier application, scroll cap conversion/disabled offer, shop scheduling, unlock chain/persistence, per-difficulty bests, save difficulty, final-floor gold/scroll rules.
 - **Sim:** every bot on every mode; final table in §4.4. All targets met (INFO).
 
 ### Milestone 5: Juice & polish

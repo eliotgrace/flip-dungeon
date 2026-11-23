@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CLEAR_BONUS_GOLD,
+  FINAL_FLOOR,
   ITEM_RULES,
   LEVEL_UP_HEAL,
   PLAYER_START,
@@ -432,6 +433,29 @@ describe('collecting items', () => {
     expect(after.player.scrolls).toBe(2);
   });
 
+  it('leaves a scroll at the cap on the board when no shop remains', () => {
+    const scrollTile: Tile = {
+      content: itemTile('scroll'),
+      revealed: true,
+      mark: null,
+      adjacentPower: 0,
+    };
+    const finalFloor = {
+      ...customState([scrollTile], 1, 1, { scrolls: 1, gold: 0 }, 'hell'),
+      floor: FINAL_FLOOR,
+    };
+
+    const result = reveal(finalFloor, 0);
+
+    expect(result.state).toBe(finalFloor);
+    expect(result.events).toEqual([]);
+    expect(result.state.tiles[0]!.content).toMatchObject({
+      kind: 'item',
+      item: 'scroll',
+      collected: false,
+    });
+  });
+
   it('grants a heart: +2 max HP and +2 HP', () => {
     const { after } = collectAt(itemTile('heart'), { hp: 3, maxHp: 10 });
     expect(after.player.maxHp).toBe(12);
@@ -664,6 +688,9 @@ describe('descend', () => {
     expect(state.floor).toBe(10);
     state = reveal(state, 20).state;
     expect(state.tiles.some((tile) => tile.content.kind === 'stairs')).toBe(false);
+    expect(
+      state.tiles.some((tile) => tile.content.kind === 'item' && tile.content.item === 'gold'),
+    ).toBe(false);
     expect(descend(state).state).toBe(state);
   });
 });

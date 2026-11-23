@@ -7,6 +7,7 @@ import {
   SHOP,
   getFloorConfigForDifficulty,
   hasShopAfter,
+  hasShopLater,
   scaleGold,
   scrollCarryCap,
   startingPlayer,
@@ -258,6 +259,8 @@ export function collect(state: GameState, index: number): ActionResult {
       break;
     case 'scroll':
       if (player.scrolls >= scrollCarryCap(state.difficulty)) {
+        // A scroll at the cap is only worth picking up if gold still has a use.
+        if (!hasShopLater(state.difficulty, state.floor)) return noop(state);
         amount = 2;
         player.gold += amount;
         stats.goldEarned += amount;
@@ -351,7 +354,10 @@ export function descend(state: GameState): ActionResult {
   if (!stairsRevealed || state.floor >= FINAL_FLOOR) return noop(state);
 
   const cleared = isFloorCleared(state.tiles);
-  const bonus = cleared ? scaleGold(CLEAR_BONUS_GOLD, state.difficulty) : 0;
+  const bonus =
+    cleared && hasShopLater(state.difficulty, state.floor)
+      ? scaleGold(CLEAR_BONUS_GOLD, state.difficulty)
+      : 0;
   const player: Player = { ...state.player, gold: state.player.gold + bonus };
   const stats: RunStats = { ...state.stats, goldEarned: state.stats.goldEarned + bonus };
 

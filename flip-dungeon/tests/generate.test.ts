@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { FLOORS, getFloorConfig, getFloorConfigForDifficulty, monsterPower } from '../src/config';
+import {
+  FINAL_FLOOR,
+  FLOORS,
+  getFloorConfig,
+  getFloorConfigForDifficulty,
+  monsterPower,
+} from '../src/config';
 import { getNeighbours } from '../src/game/board';
 import { generateFloor } from '../src/game/generate';
 import type { Difficulty, MonsterId, Tile } from '../src/game/types';
@@ -49,8 +55,9 @@ describe('generateFloor', () => {
   });
 
   it('places the exact content counts from the floor table', () => {
-    FLOORS.forEach((profile, index) => {
+    FLOORS.forEach((_, index) => {
       const floor = index + 1;
+      const profile = getFloorConfigForDifficulty('easy', floor);
       const start = Math.floor((profile.cols * profile.rows) / 2);
       const { width, height, tiles } = generateFloor(777, floor, start, 'easy');
 
@@ -168,6 +175,17 @@ describe('generateFloor', () => {
           }
         }
       }
+    }
+  });
+
+  it('leaves final-floor gold tiles empty because no shop remains', () => {
+    for (const difficulty of ['easy', 'normal', 'hard', 'hell'] as Difficulty[]) {
+      const profile = getFloorConfigForDifficulty(difficulty, FINAL_FLOOR);
+      expect(profile.items.gold).toBe(0);
+
+      const start = Math.floor((profile.cols * profile.rows) / 2);
+      const { tiles } = generateFloor(2468, FINAL_FLOOR, start, difficulty);
+      expect(countItem(tiles, 'gold')).toBe(0);
     }
   });
 

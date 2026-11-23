@@ -360,6 +360,18 @@ export function hasShopAfter(difficulty: Difficulty, floor: number): boolean {
   return schedule === 'all' || schedule.includes(floor);
 }
 
+/**
+ * True when at least one shop still opens after this floor. Gold has no use
+ * once the run's last shop is behind the player, so final-floor boards skip
+ * gold, clear bonuses are not awarded, and scrolls at the cap stay put.
+ */
+export function hasShopLater(difficulty: Difficulty, floor: number): boolean {
+  for (let next = floor; next < FINAL_FLOOR; next += 1) {
+    if (hasShopAfter(difficulty, next)) return true;
+  }
+  return false;
+}
+
 function extraMonsterCounts(
   monsters: FloorConfig['monsters'],
   difficulty: Difficulty,
@@ -412,6 +424,7 @@ export function getFloorConfigForDifficulty(difficulty: Difficulty, floor: numbe
     monsters: extraMonsterCounts(base.monsters, difficulty, floor),
     items: {
       ...base.items,
+      gold: hasShopLater(difficulty, floor) ? base.items.gold : 0,
       potion: adjustedPotionCount(base.items.potion, difficulty),
       scroll: DIFFICULTIES[difficulty].boardScrolls === 'none' ? 0 : base.items.scroll,
     },

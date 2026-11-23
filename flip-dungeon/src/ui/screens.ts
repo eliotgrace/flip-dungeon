@@ -4,6 +4,7 @@ import {
   DIFFICULTY_ORDER,
   MONSTERS,
   hasShopAfter,
+  hasShopLater,
   scaleGold,
 } from '../config';
 import {
@@ -309,6 +310,7 @@ export function showShop(options: ShopOptions): void {
     const cleared = isFloorCleared(state.tiles);
     const nextFloor = state.floor + 1;
     const canShop = hasShopAfter(state.difficulty, state.floor);
+    const canEarnClearBonus = hasShopLater(state.difficulty, state.floor);
     const offers = shopOffersFor(state.difficulty);
     const difficultyName = DIFFICULTIES[state.difficulty].name;
 
@@ -317,7 +319,7 @@ export function showShop(options: ShopOptions): void {
       <p class="shop-sub">
         ${difficultyName} ·
         ${
-          cleared
+          cleared && canEarnClearBonus
             ? `clear bonus: +${scaleGold(CLEAR_BONUS_GOLD, state.difficulty)} gold. `
             : 'the stairs are behind you. '
         }${canShop ? `Catch your breath, then descend to floor ${nextFloor}.` : `No shop after this floor — continue to floor ${nextFloor}.`}

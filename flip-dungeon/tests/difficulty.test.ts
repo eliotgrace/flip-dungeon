@@ -5,6 +5,7 @@ import {
   getFloorConfig,
   getFloorConfigForDifficulty,
   hasShopAfter,
+  hasShopLater,
   levelUpHeal,
   monsterPower,
   nextDifficulty,
@@ -51,6 +52,15 @@ describe('difficulty preset table', () => {
       expect(hasShopAfter('hell', floor)).toBe([5, 8, 9].includes(floor));
     }
     expect(hasShopAfter('easy', FINAL_FLOOR)).toBe(false);
+  });
+
+  it('treats gold as useless after the last shop of the run', () => {
+    for (const mode of MODES) {
+      expect(hasShopLater(mode, FINAL_FLOOR)).toBe(false);
+      expect(getFloorConfigForDifficulty(mode, FINAL_FLOOR).items.gold).toBe(0);
+      expect(hasShopLater(mode, FINAL_FLOOR - 1)).toBe(true);
+      expect(getFloorConfigForDifficulty(mode, FINAL_FLOOR - 1).items.gold).toBeGreaterThan(0);
+    }
   });
 
   it('chains unlocks in order', () => {

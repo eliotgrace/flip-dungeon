@@ -2,9 +2,11 @@ import './styles.css';
 import {
   CLEAR_BONUS_GOLD,
   getFloorConfigForDifficulty,
+  hasShopLater,
   MONSTERS,
   monsterPower,
   scaleGold,
+  scrollCarryCap,
 } from './config';
 import { createDevRun, readDevOptions } from './dev';
 import { buy, createRun, descend, leaveShop, reveal, setMark, useScroll } from './game/actions';
@@ -465,6 +467,13 @@ class Game {
       this.state.player.hp >= this.state.player.maxHp
     ) {
       this.view?.setMessage('Already at full health');
+    } else if (
+      tile.content.kind === 'item' &&
+      tile.content.item === 'scroll' &&
+      this.state.player.scrolls >= scrollCarryCap(this.state.difficulty) &&
+      !hasShopLater(this.state.difficulty, this.state.floor)
+    ) {
+      this.view?.setMessage('Scroll cap reached — no shop left to spend gold on.');
     } else if (tile.revealed) {
       this.view?.setMessage('');
     }
@@ -638,12 +647,14 @@ class Game {
   private promptDescend(): void {
     const nextFloor = this.state.floor + 1;
     const cleared = isFloorCleared(this.state.tiles);
+    const canEarnClearBonus = hasShopLater(this.state.difficulty, this.state.floor);
 
     showConfirm({
       title: `Descend to floor ${nextFloor}?`,
-      body: cleared
-        ? `Floor cleared! +${scaleGold(CLEAR_BONUS_GOLD, this.state.difficulty)} gold.`
-        : `Leave floor ${this.state.floor} and go deeper.`,
+      body:
+        cleared && canEarnClearBonus
+          ? `Floor cleared! +${scaleGold(CLEAR_BONUS_GOLD, this.state.difficulty)} gold.`
+          : `Leave floor ${this.state.floor} and go deeper.`,
       confirmLabel: 'Descend',
       cancelLabel: 'Stay',
       onConfirm: () => this.doDescend(),
