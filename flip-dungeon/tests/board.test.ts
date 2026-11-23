@@ -189,6 +189,15 @@ describe('remainingPower', () => {
     negative[2] = { ...tile(), mark: 'ghost' };
     expect(remainingPower(negative, 4, 3, 3)).toBe(-2);
   });
+
+  it('uses the difficulty Dragon power for a dragon mark', () => {
+    const tiles = Array.from({ length: 9 }, () => tile());
+    tiles[4] = tile({ kind: 'empty' }, 25);
+    tiles[0] = { ...tile(), mark: 'dragon' };
+
+    expect(remainingPower(tiles, 4, 3, 3, 'normal')).toBe(10);
+    expect(remainingPower(tiles, 4, 3, 3, 'hell')).toBe(0);
+  });
 });
 
 describe('monsterLegend', () => {
@@ -264,7 +273,7 @@ describe('monsterLegend', () => {
 
   it('reports every placed monster as undefeated on a freshly generated floor', () => {
     const profile = getFloorConfig(1);
-    const { tiles } = generateFloor(2024, 1, 20);
+    const { tiles } = generateFloor(2024, 1, 20, 'easy');
     const legend = monsterLegend(tiles);
 
     expect(new Set(legend.map((entry) => entry.monster))).toEqual(

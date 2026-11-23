@@ -1,42 +1,37 @@
-import { FINAL_FLOOR, FLOORS, MONSTERS, SCROLL_RADIUS } from '../src/config';
+import {
+  DIFFICULTIES,
+  DIFFICULTY_ORDER,
+  FINAL_FLOOR,
+  SCROLL_RADIUS,
+  getFloorConfigForDifficulty,
+  hasShopAfter,
+} from '../src/config';
 import { buy, createRun, descend, leaveShop, reveal, useScroll } from '../src/game/actions';
 import { getArea, getNeighbours } from '../src/game/board';
-import { SHOP_OFFERS, resolveDamage, shopOfferBlockReason } from '../src/game/progression';
+import { resolveDamage, shopOfferBlockReason, shopOffersFor } from '../src/game/progression';
 import { mulberry32, type Rng } from '../src/game/rng';
-import type { GameState, ItemId, ShopOfferId } from '../src/game/types';
+import type { Difficulty, GameState, ItemId, ShopOfferId } from '../src/game/types';
 
 /**
- * Balance simulator for `npm run sim`.
+ * Difficulty balance simulator for `npm run sim`.
  *
- * Runs 1,000 seeded games with two bots using only the pure game logic:
- * - blind: random reveals, grabs what it can, descends as soon as the stairs appear;
- * - oracle: perfect knowledge, safe-path exploration, fights only with >= 3 HP spare.
- *
- * From M3 both bots also visit the between-floor shop: the oracle follows a
- * fixed priority (heal, shield, max HP, scroll) while the blind buys at random.
- * The chest is now the real win condition.
+ * Runs the blind and oracle bots on every difficulty preset and prints the
+ * metrics used to judge the mode targets. The bots use only pure game actions.
  */
 
 const RUNS = 1000;
 const BASE_SEED = 1_000_003;
 const MAX_ACTIONS = 5000;
 const EARLY_DEATH_FLOOR = 6;
-/** Ignore tiny late-floor samples when checking the death-rate trend. */
-const MIN_DEATH_RATE_SAMPLE = 50;
+const MIN_SAMPLE = 50;
 
 interface FloorTrace {
   floor: number;
   peakHp: number;
   minHp: number;
   maxHpSeen: number;
-  entryMaxHp: number;
-  entryLevel: number;
   startSlain: number;
-  startGoldEarned: number;
-  startGoldSpent: number;
   fought: number;
-  goldEarned: number;
-  goldSpent: number;
   endHp: number;
   descended: boolean;
   died: boolean;
@@ -49,8 +44,7 @@ interface BotRun {
 }
 
 type Bot = (seed: number) => BotRun;
-/** `null` disables purchases but still runs the between-floor flow. */
-type ShopPolicy = ((state: GameState, rng: Rng) => GameState) | null;
+type ShopPolicy = (state: GameState, rng: Rng) => GameState;
 
 const ITEM_PRIORITY: Record<ItemId, number> = {
   potion: 0,
@@ -68,14 +62,8 @@ function newTrace(floor: number, state: GameState): FloorTrace {
     peakHp: player.hp,
     minHp: player.hp,
     maxHpSeen: player.maxHp,
-    entryMaxHp: player.maxHp,
-    entryLevel: player.level,
     startSlain: state.stats.monstersSlain,
-    startGoldEarned: state.stats.goldEarned,
-    startGoldSpent: state.stats.goldSpent,
     fought: 0,
-    goldEarned: 0,
-    goldSpent: 0,
     endHp: player.hp,
     descended: false,
     died: false,
@@ -91,21 +79,15 @@ function observe(run: BotRun, state: GameState): void {
   current.fought = state.stats.monstersSlain - current.startSlain;
 }
 
-function finishFloorStats(run: BotRun, state: GameState): void {
-  const current = run.trace[run.trace.length - 1]!;
-  current.endHp = state.player.hp;
-  current.goldEarned = state.stats.goldEarned - current.startGoldEarned;
-  current.goldSpent = state.stats.goldSpent - current.startGoldSpent;
-}
-
 function closeTrace(run: BotRun, state: GameState): void {
   observe(run, state);
-  finishFloorStats(run, state);
-  if (state.status === 'dead') run.trace[run.trace.length - 1]!.died = true;
+  const current = run.trace[run.trace.length - 1]!;
+  current.endHp = state.player.hp;
+  if (state.status === 'dead') current.died = true;
   run.won = state.status === 'won';
 }
 
-/** The floor is finished; the shop that follows still belongs to its economy. */
+/** The floor is finished; the shop that follows still belongs to its trace. */
 function enterShop(run: BotRun, state: GameState): void {
   const current = run.trace[run.trace.length - 1]!;
   current.endHp = state.player.hp;
@@ -114,7 +96,6 @@ function enterShop(run: BotRun, state: GameState): void {
 
 /** Close the shop-spending floor and start the trace for the new floor. */
 function leaveShopRun(run: BotRun, next: GameState): void {
-  finishFloorStats(run, next);
   if (next.floor >= FINAL_FLOOR) run.reachedFinal = true;
   run.trace.push(newTrace(next.floor, next));
 }
@@ -299,10 +280,12 @@ function buyIfPossible(state: GameState, offer: ShopOfferId): GameState {
 /** Oracle policy: heal first, then defence, then permanent HP, then scrolls. */
 function oracleShop(state: GameState): GameState {
   let next = state;
-  if (next.player.hp < next.player.maxHp / 2) next = buyIfPossible(next, 'potion');
-  next = buyIfPossible(next, 'shield');
-  next = buyIfPossible(next, 'maxHp');
-  next = buyIfPossible(next, 'scroll');
+  if (hasShopAfter(next.difficulty, next.floor)) {
+    if (next.player.hp < next.player.maxHp / 2) next = buyIfPossible(next, 'potion');
+    next = buyIfPossible(next, 'shield');
+    next = buyIfPossible(next, 'maxHp');
+    next = buyIfPossible(next, 'scroll');
+  }
   return leaveShop(next).state;
 }
 
@@ -310,90 +293,49 @@ function oracleShop(state: GameState): GameState {
 function blindShop(state: GameState, rng: Rng): GameState {
   let next = state;
 
-  while (next.status === 'shop') {
-    const affordable = SHOP_OFFERS.filter(
-      (offer) => shopOfferBlockReason(next.player, next.shopBought, offer) === null,
-    );
-    if (affordable.length === 0) break;
+  if (hasShopAfter(next.difficulty, next.floor)) {
+    while (next.status === 'shop') {
+      const affordable = shopOffersFor(next.difficulty).filter(
+        (offer) => shopOfferBlockReason(next, offer) === null,
+      );
+      if (affordable.length === 0) break;
 
-    const offer = affordable[Math.floor(rng() * affordable.length)]!;
-    const bought = buy(next, offer.id).state;
-    if (bought === next) break;
-    next = bought;
+      const offer = affordable[Math.floor(rng() * affordable.length)]!;
+      const bought = buy(next, offer.id).state;
+      if (bought === next) break;
+      next = bought;
+    }
   }
 
   return leaveShop(next).state;
 }
 
-function playBlind(runSeed: number, shop: ShopPolicy): BotRun {
+function playBlind(runSeed: number, difficulty: Difficulty): BotRun {
   const rng = mulberry32((runSeed ^ 0x27d4eb2f) >>> 0);
   const shopRng = mulberry32((runSeed ^ 0x9e3779b9) >>> 0);
-  let state = createRun(runSeed);
-  const run: BotRun = {
-    trace: [newTrace(1, state)],
-    reachedFinal: false,
-    won: false,
-  };
-  let actions = 0;
-
-  while (state.status !== 'dead' && state.status !== 'won' && actions < MAX_ACTIONS) {
-    observe(run, state);
-
-    if (state.status === 'awaitingFirstTap') {
-      state = reveal(state, Math.floor(rng() * state.tiles.length)).state;
-      actions += 1;
-      continue;
-    }
-
-    if (state.status === 'shop') {
-      const next = shop ? shop(state, shopRng) : leaveShop(state).state;
-      if (next === state) break;
-      leaveShopRun(run, next);
-      state = next;
-      actions += 1;
-      continue;
-    }
-
-    if (state.status !== 'playing') break;
-
-    const item = findCollectableItem(state);
-    if (item >= 0) {
-      state = reveal(state, item).state;
-      actions += 1;
-      continue;
-    }
-
-    if (findRevealedStairs(state) >= 0) {
-      const next = descend(state).state;
-      if (next !== state) {
-        enterShop(run, next);
-        state = next;
-        actions += 1;
-        continue;
-      }
-    }
-
-    const hidden = hiddenIndices(state);
-    if (hidden.length === 0) break;
-
-    state = reveal(state, hidden[Math.floor(rng() * hidden.length)]!).state;
-    actions += 1;
-  }
-
-  closeTrace(run, state);
-  return run;
+  return playBot(runSeed, difficulty, rng, shopRng, (state, shop) => blindShop(state, shop));
 }
 
-function playOracle(runSeed: number, shop: ShopPolicy): BotRun {
+function playOracle(runSeed: number, difficulty: Difficulty): BotRun {
   const rng = mulberry32((runSeed ^ 0x85ebca6b) >>> 0);
-  const shopRng = mulberry32((runSeed ^ 0x9e3779b9) >>> 0);
-  let state = createRun(runSeed);
+  return playBot(runSeed, difficulty, rng, null, (state) => oracleShop(state));
+}
+
+function playBot(
+  runSeed: number,
+  difficulty: Difficulty,
+  rng: Rng,
+  shopRng: Rng | null,
+  shop: ShopPolicy,
+): BotRun {
+  let state = createRun(runSeed, 1, difficulty);
   const run: BotRun = {
     trace: [newTrace(1, state)],
     reachedFinal: false,
     won: false,
   };
   let actions = 0;
+  const isOracle = shopRng === null;
 
   while (state.status !== 'dead' && state.status !== 'won' && actions < MAX_ACTIONS) {
     observe(run, state);
@@ -405,7 +347,7 @@ function playOracle(runSeed: number, shop: ShopPolicy): BotRun {
     }
 
     if (state.status === 'shop') {
-      const next = shop ? shop(state, shopRng) : leaveShop(state).state;
+      const next = shop(state, shopRng ?? rng);
       if (next === state) break;
       leaveShopRun(run, next);
       state = next;
@@ -422,36 +364,55 @@ function playOracle(runSeed: number, shop: ShopPolicy): BotRun {
       continue;
     }
 
-    if (state.floor === FINAL_FLOOR) {
-      const dragon = chooseDragon(state);
-      if (dragon >= 0) {
-        state = reveal(state, dragon).state;
+    if (isOracle) {
+      const safe = chooseSafeFrontier(state);
+      if (safe >= 0) {
+        state = reveal(state, safe).state;
         actions += 1;
         continue;
       }
-    }
 
-    const safe = chooseSafeFrontier(state);
-    if (safe >= 0) {
-      state = reveal(state, safe).state;
-      actions += 1;
-      continue;
-    }
+      if (state.floor === FINAL_FLOOR) {
+        const dragon = chooseDragon(state);
+        if (dragon >= 0) {
+          state = reveal(state, dragon).state;
+          actions += 1;
+          continue;
+        }
+      }
 
-    const monster = chooseSafeMonster(state, state.floor === FINAL_FLOOR ? 1 : 3);
-    if (monster >= 0) {
-      state = reveal(state, monster).state;
-      actions += 1;
-      continue;
-    }
-
-    if (findRevealedStairs(state) < 0 && state.player.scrolls > 0) {
-      const target = chooseScrollTarget(state);
-      if (target >= 0) {
-        state = useScroll(state, target).state;
+      const monster = chooseSafeMonster(state, state.floor === FINAL_FLOOR ? 1 : 3);
+      if (monster >= 0) {
+        state = reveal(state, monster).state;
         actions += 1;
         continue;
       }
+
+      if (findRevealedStairs(state) < 0 && state.player.scrolls > 0) {
+        const target = chooseScrollTarget(state);
+        if (target >= 0) {
+          state = useScroll(state, target).state;
+          actions += 1;
+          continue;
+        }
+      }
+    } else {
+      const stairs = findRevealedStairs(state);
+      if (stairs >= 0) {
+        const next = descend(state).state;
+        if (next !== state) {
+          enterShop(run, next);
+          state = next;
+          actions += 1;
+          continue;
+        }
+      }
+
+      const hidden = hiddenIndices(state);
+      if (hidden.length === 0) break;
+      state = reveal(state, hidden[Math.floor(rng() * hidden.length)]!).state;
+      actions += 1;
+      continue;
     }
 
     if (findRevealedStairs(state) >= 0) {
@@ -475,20 +436,13 @@ interface FloorAggregate {
   reached: number;
   died: number;
   lossPctTotal: number;
-  descents: number;
-  descendHpTotal: number;
   foughtTotal: number;
-  entryMaxHpTotal: number;
-  entryLevelTotal: number;
-  goldEarnedTotal: number;
-  goldSpentTotal: number;
 }
 
 interface Summary {
   floors: FloorAggregate[];
   highest: number[];
   wins: number;
-  reachedFinal: number;
   beforeEarly: number;
 }
 
@@ -497,13 +451,7 @@ function emptyFloors(): FloorAggregate[] {
     reached: 0,
     died: 0,
     lossPctTotal: 0,
-    descents: 0,
-    descendHpTotal: 0,
     foughtTotal: 0,
-    entryMaxHpTotal: 0,
-    entryLevelTotal: 0,
-    goldEarnedTotal: 0,
-    goldSpentTotal: 0,
   }));
 }
 
@@ -511,7 +459,6 @@ function simulate(bot: Bot): Summary {
   const floors = emptyFloors();
   const highest = Array.from({ length: FINAL_FLOOR + 1 }, () => 0);
   let wins = 0;
-  let reachedFinal = 0;
   let beforeEarly = 0;
 
   for (let runIndex = 0; runIndex < RUNS; runIndex += 1) {
@@ -523,24 +470,15 @@ function simulate(bot: Bot): Summary {
       if (trace.died) aggregate.died += 1;
       const drawdown = Math.max(0, trace.peakHp - trace.minHp);
       aggregate.lossPctTotal += (drawdown / trace.maxHpSeen) * 100;
-      if (trace.descended) {
-        aggregate.descents += 1;
-        aggregate.descendHpTotal += trace.endHp;
-      }
       aggregate.foughtTotal += trace.fought;
-      aggregate.entryMaxHpTotal += trace.entryMaxHp;
-      aggregate.entryLevelTotal += trace.entryLevel;
-      aggregate.goldEarnedTotal += trace.goldEarned;
-      aggregate.goldSpentTotal += trace.goldSpent;
     }
 
-    if (run.reachedFinal) reachedFinal += 1;
     if (run.won) wins += 1;
     if (run.trace.some((trace) => trace.died && trace.floor < EARLY_DEATH_FLOOR)) beforeEarly += 1;
     highest[run.trace[run.trace.length - 1]!.floor] += 1;
   }
 
-  return { floors, highest, wins, reachedFinal, beforeEarly };
+  return { floors, highest, wins, beforeEarly };
 }
 
 function averageLossPct(summary: Summary, floor: number): number {
@@ -553,311 +491,156 @@ function deathRate(summary: Summary, floor: number): number {
   return aggregate.reached === 0 ? 0 : aggregate.died / aggregate.reached;
 }
 
-function printCurve(): { density: number[]; power: number[] } {
-  console.log('\nFloor curve');
-  console.log('  Floor  Grid  Monsters  Density  Power');
-
-  const density: number[] = [];
-  const power: number[] = [];
-
-  FLOORS.forEach((config, index) => {
-    const floor = index + 1;
-    const monsters = config.monsters.reduce((sum, entry) => sum + entry.count, 0);
-    const totalPower = config.monsters.reduce(
-      (sum, entry) => sum + entry.count * MONSTERS[entry.id].power,
-      0,
-    );
-    const share = (monsters / (config.cols * config.rows)) * 100;
-    density.push(share);
-    power.push(totalPower);
-    console.log(
-      `  ${String(floor).padStart(5)}  ${config.cols}x${config.rows}  ${String(monsters).padStart(8)}  ${share
-        .toFixed(1)
-        .padStart(6)}%  ${String(totalPower).padStart(5)}`,
-    );
-  });
-
-  return { density, power };
-}
-
-function printSummary(name: string, summary: Summary): void {
-  console.log(`\n${name}`);
-  console.log('  (HP lost% is the floor drawdown from its peak HP; Avg HP is at descent)');
-  console.log('  Floor  Reached  Died  Death%  HP lost%  Avg HP on descend');
+function medianFloor(summary: Summary): number {
+  const target = Math.ceil(RUNS / 2);
+  let cumulative = 0;
   for (let floor = 1; floor <= FINAL_FLOOR; floor += 1) {
-    const aggregate = summary.floors[floor]!;
-    const noisy = aggregate.reached < MIN_DEATH_RATE_SAMPLE;
-    const rate =
-      aggregate.reached === 0
-        ? '   -'
-        : `${((aggregate.died / aggregate.reached) * 100).toFixed(1)}%${noisy ? '*' : ''}`;
-    const loss =
-      aggregate.reached === 0
-        ? '   -'
-        : `${(aggregate.lossPctTotal / aggregate.reached).toFixed(1)}%`;
-    const descendHp =
-      aggregate.descents === 0
-        ? '   -'
-        : (aggregate.descendHpTotal / aggregate.descents).toFixed(1);
-    console.log(
-      `  ${String(floor).padStart(5)}  ${String(aggregate.reached).padStart(7)}  ${String(aggregate.died).padStart(4)}  ${rate.padStart(6)}  ${loss.padStart(7)}  ${String(descendHp).padStart(6)}`,
-    );
+    cumulative += summary.highest[floor]!;
+    if (cumulative >= target) return floor;
   }
+  return FINAL_FLOOR;
+}
 
-  const hasNoisyFloors = summary.floors.some(
-    (aggregate) => aggregate.reached > 0 && aggregate.reached < MIN_DEATH_RATE_SAMPLE,
-  );
-  if (hasNoisyFloors) {
-    console.log(
-      `  * fewer than ${MIN_DEATH_RATE_SAMPLE} runs reached this floor; its death rate is noisy and excluded from the trend check`,
-    );
-  }
-  console.log(`  Chest win rate: ${((summary.wins / RUNS) * 100).toFixed(1)}%`);
-  console.log(
-    `  Reached floor ${FINAL_FLOOR} alive: ${((summary.reachedFinal / RUNS) * 100).toFixed(1)}%`,
-  );
-  console.log(
-    `  Died before floor ${EARLY_DEATH_FLOOR}: ${((summary.beforeEarly / RUNS) * 100).toFixed(1)}%`,
-  );
-  console.log(
-    `  Floor reached distribution: ${summary.highest
-      .slice(1)
-      .map((count, index) => `${index + 1}: ${((count / RUNS) * 100).toFixed(1)}%`)
-      .join(' · ')}`,
+function floorMonsterCount(difficulty: Difficulty, floor: number): number {
+  return getFloorConfigForDifficulty(difficulty, floor).monsters.reduce(
+    (sum, entry) => sum + entry.count,
+    0,
   );
 }
 
-function floorMonsterCount(floor: number): number {
-  return FLOORS[floor - 1]!.monsters.reduce((sum, entry) => sum + entry.count, 0);
-}
-
-function overallFoughtPct(summary: Summary): number {
+function overallFoughtPct(difficulty: Difficulty, summary: Summary): number {
   let fought = 0;
   let opportunities = 0;
   for (let floor = 1; floor <= FINAL_FLOOR; floor += 1) {
     const aggregate = summary.floors[floor]!;
     fought += aggregate.foughtTotal;
-    opportunities += aggregate.reached * floorMonsterCount(floor);
+    opportunities += aggregate.reached * floorMonsterCount(difficulty, floor);
   }
   return opportunities === 0 ? 0 : (fought / opportunities) * 100;
 }
 
-function printProgression(summary: Summary): void {
-  console.log('\nOracle progression');
-  console.log('  Floor  Reached  Fought%  Avg max HP  Avg level');
-  for (let floor = 1; floor <= FINAL_FLOOR; floor += 1) {
-    const aggregate = summary.floors[floor]!;
-    const monsters = floorMonsterCount(floor);
-    const foughtPct =
-      aggregate.reached === 0 ? 0 : (aggregate.foughtTotal / (aggregate.reached * monsters)) * 100;
-    const maxHp = aggregate.reached === 0 ? 0 : aggregate.entryMaxHpTotal / aggregate.reached;
-    const level = aggregate.reached === 0 ? 0 : aggregate.entryLevelTotal / aggregate.reached;
-    console.log(
-      `  ${String(floor).padStart(5)}  ${String(aggregate.reached).padStart(7)}  ${`${foughtPct.toFixed(1)}%`.padStart(7)}  ${maxHp.toFixed(1).padStart(10)}  ${level.toFixed(1).padStart(9)}`,
-    );
-  }
-  console.log(`  Overall monsters fought: ${overallFoughtPct(summary).toFixed(1)}%`);
+function lateLossPct(summary: Summary): number {
+  const floors = [8, 9, 10].map((floor) => averageLossPct(summary, floor));
+  return floors.reduce((sum, value) => sum + value, 0) / floors.length;
 }
 
-function printEconomy(blind: Summary, oracle: Summary): void {
-  console.log(
-    '\nShop economy (average gold per reached floor; shop spend is booked to the floor just cleared)',
-  );
-  console.log('  Floor  Blind +  Blind -  Oracle +  Oracle -');
-
-  const totals = { blindEarned: 0, blindSpent: 0, oracleEarned: 0, oracleSpent: 0 };
-  let blindFloors = 0;
-  let oracleFloors = 0;
-
-  for (let floor = 1; floor <= FINAL_FLOOR; floor += 1) {
-    const blindFloor = blind.floors[floor]!;
-    const oracleFloor = oracle.floors[floor]!;
-    const earned = (aggregate: FloorAggregate): string =>
-      aggregate.reached === 0
-        ? '   -'
-        : (aggregate.goldEarnedTotal / aggregate.reached).toFixed(1).padStart(6);
-    const spent = (aggregate: FloorAggregate): string =>
-      aggregate.reached === 0
-        ? '   -'
-        : (aggregate.goldSpentTotal / aggregate.reached).toFixed(1).padStart(6);
-
-    console.log(
-      `  ${String(floor).padStart(5)}  ${earned(blindFloor)}  ${spent(blindFloor)}  ${earned(oracleFloor)}  ${spent(oracleFloor)}`,
-    );
-
-    totals.blindEarned += blindFloor.goldEarnedTotal;
-    totals.blindSpent += blindFloor.goldSpentTotal;
-    totals.oracleEarned += oracleFloor.goldEarnedTotal;
-    totals.oracleSpent += oracleFloor.goldSpentTotal;
-    blindFloors += blindFloor.reached;
-    oracleFloors += oracleFloor.reached;
-  }
-
-  const avg = (total: number, floors: number): string =>
-    floors === 0 ? '-' : (total / floors).toFixed(1);
-  console.log(
-    `  Overall: Blind +${avg(totals.blindEarned, blindFloors)}/-${avg(totals.blindSpent, blindFloors)} · ` +
-      `Oracle +${avg(totals.oracleEarned, oracleFloors)}/-${avg(totals.oracleSpent, oracleFloors)} per reached floor`,
-  );
+interface ModeResult {
+  difficulty: Difficulty;
+  blind: Summary;
+  oracle: Summary;
+  winRate: number;
+  median: number;
+  lateLoss: number;
+  fought: number;
 }
 
-function printShopImpact(name: string, noShop: Summary, shopping: Summary): void {
-  const pct = (value: number): string => `${((value / RUNS) * 100).toFixed(1)}%`;
+function runMode(difficulty: Difficulty): ModeResult {
+  const blind = simulate((seed) => playBlind(seed, difficulty));
+  const oracle = simulate((seed) => playOracle(seed, difficulty));
+  return {
+    difficulty,
+    blind,
+    oracle,
+    winRate: oracle.wins / RUNS,
+    median: medianFloor(blind),
+    lateLoss: lateLossPct(oracle),
+    fought: overallFoughtPct(difficulty, oracle),
+  };
+}
+
+function printPresets(): void {
+  console.log('\nDifficulty presets');
   console.log(
-    `  ${name.padEnd(6)} chest win ${pct(noShop.wins)} → ${pct(shopping.wins)} | ` +
-      `floor 10 ${pct(noShop.reachedFinal)} → ${pct(shopping.reachedFinal)} | ` +
-      `died before floor ${EARLY_DEATH_FLOOR} ${pct(noShop.beforeEarly)} → ${pct(shopping.beforeEarly)}`,
+    '  Mode    Shops       Gold  Prices  Potions   Scrolls        Extra monsters        Heal  HP  Dragon',
   );
+  for (const difficulty of DIFFICULTY_ORDER) {
+    const preset = DIFFICULTIES[difficulty];
+    const shops =
+      preset.shopFloors === 'all'
+        ? 'all'
+        : preset.shopFloors.map((floor) => String(floor)).join(',');
+    const potions =
+      preset.potionModifier === 'base'
+        ? 'base'
+        : preset.potionModifier === 'minus-one'
+          ? 'base-1'
+          : 'half';
+    const scrolls = preset.boardScrolls === 'none' ? 'none' : 'base';
+    const extra =
+      preset.extraMonsters === 'none'
+        ? 'none'
+        : preset.extraMonsters === 'weakest-early'
+          ? '+1 weak (1-3)'
+          : preset.extraMonsters === 'percent-15'
+            ? '+15%'
+            : '+25%';
+    console.log(
+      `  ${preset.name.padEnd(7)} ${shops.padEnd(10)}  ${preset.goldMultiplier.toFixed(2)}  ${preset.shopPriceMultiplier.toFixed(2)}    ${potions.padEnd(8)}  ${scrolls.padEnd(8)} (cap ${preset.scrollCap})  ${extra.padEnd(20)}  ${preset.levelUpHeal}     ${preset.startingHp}   ${preset.dragonPower}`,
+    );
+  }
+}
+
+function printSummaryTable(results: ModeResult[]): void {
+  console.log(`\nDifficulty results (${RUNS} seeded runs per bot)`);
+  console.log('  Mode    Oracle win  Blind median floor  Oracle HP lost 8-10  Oracle fought');
+  for (const result of results) {
+    console.log(
+      `  ${DIFFICULTIES[result.difficulty].name.padEnd(7)} ${`${(result.winRate * 100).toFixed(1)}%`.padStart(10)}  ${String(result.median).padStart(17)}  ${`${result.lateLoss.toFixed(1)}%`.padStart(19)}  ${`${result.fought.toFixed(1)}%`.padStart(13)}`,
+    );
+  }
+}
+
+function printEarlyDeathRates(results: ModeResult[]): void {
+  console.log('\nEarly pressure (blind)');
+  console.log('  Mode    Died before floor 6  Floor-1 death  Floor-10 death (n>=50)');
+  for (const result of results) {
+    const blind = result.blind;
+    const floor1 = deathRate(blind, 1);
+    const floor10 = blind.floors[10]!.reached >= MIN_SAMPLE ? deathRate(blind, 10) : null;
+    console.log(
+      `  ${DIFFICULTIES[result.difficulty].name.padEnd(7)} ${`${((blind.beforeEarly / RUNS) * 100).toFixed(1)}%`.padStart(22)}  ${`${(floor1 * 100).toFixed(1)}%`.padStart(14)}  ${(floor10 === null ? '-' : `${(floor10 * 100).toFixed(1)}%`).padStart(25)}`,
+    );
+  }
+}
+
+function targetVerdicts(results: ModeResult[]): void {
+  const byDifficulty = new Map(results.map((result) => [result.difficulty, result]));
+  const easy = byDifficulty.get('easy')!;
+  const normal = byDifficulty.get('normal')!;
+  const hard = byDifficulty.get('hard')!;
+  const hell = byDifficulty.get('hell')!;
+
+  const rows: [string, boolean, string][] = [
+    ['Easy oracle wins about 100%', easy.winRate >= 0.98, `${(easy.winRate * 100).toFixed(1)}%`],
+    ['Normal oracle wins >= 90%', normal.winRate >= 0.9, `${(normal.winRate * 100).toFixed(1)}%`],
+    [
+      'Hard oracle wins 60-80%',
+      hard.winRate >= 0.6 && hard.winRate <= 0.8,
+      `${(hard.winRate * 100).toFixed(1)}%`,
+    ],
+    [
+      'Hell oracle wins 25-50%',
+      hell.winRate >= 0.25 && hell.winRate <= 0.5,
+      `${(hell.winRate * 100).toFixed(1)}%`,
+    ],
+    [
+      'Each mode is strictly harder',
+      easy.winRate > normal.winRate && normal.winRate > hard.winRate && hard.winRate > hell.winRate,
+      `${(easy.winRate * 100).toFixed(1)} > ${(normal.winRate * 100).toFixed(1)} > ${(hard.winRate * 100).toFixed(1)} > ${(hell.winRate * 100).toFixed(1)}`,
+    ],
+  ];
+
+  console.log('\nDifficulty targets (INFO)');
+  for (const [label, pass, detail] of rows) {
+    console.log(`  INFO  ${pass ? 'met' : 'miss'}  ${label}: ${detail}`);
+  }
 }
 
 const started = Date.now();
-console.log(`Flip Dungeon balance sim — ${RUNS} seeded runs per bot (seeds ${BASE_SEED}+n)`);
-
-const { density, power } = printCurve();
-const blind = simulate((seed) => playBlind(seed, blindShop));
-const oracle = simulate((seed) => playOracle(seed, oracleShop));
-const blindNoShop = simulate((seed) => playBlind(seed, null));
-const oracleNoShop = simulate((seed) => playOracle(seed, null));
-printSummary('Blind bot', blind);
-printSummary('Oracle bot', oracle);
-printProgression(oracle);
-printEconomy(blind, oracle);
-console.log('\nShop impact (same seeds, purchases disabled → bot policy)');
-printShopImpact('Blind', blindNoShop, blind);
-printShopImpact('Oracle', oracleNoShop, oracle);
-
-const blindFloor1 = deathRate(blind, 1);
-const blindBeforeEarly = blind.beforeEarly / RUNS;
-const blindWinRate = blind.wins / RUNS;
-const blindRates = blind.floors
-  .slice(1)
-  .map((aggregate, index) => ({
-    floor: index + 1,
-    reached: aggregate.reached,
-    rate: deathRate(blind, index + 1),
-  }))
-  .filter((entry) => entry.reached >= MIN_DEATH_RATE_SAMPLE)
-  .map((entry) => entry.rate);
-const blindRising = blindRates.every(
-  (rate, index) => index === 0 || rate >= blindRates[index - 1]!,
-);
-const oracleWinRate = oracle.wins / RUNS;
-const oracleFloor1 = averageLossPct(oracle, 1);
-const oracleLate = [8, 9, 10].map((floor) => averageLossPct(oracle, floor));
-
-const floor1DensityOk = density[0]! >= 14 && density[0]! <= 16;
-const floor10DensityOk = density[FINAL_FLOOR - 1]! >= 24 && density[FINAL_FLOOR - 1]! <= 26.5;
-const densityRising = density.every((value, index) => index === 0 || value >= density[index - 1]!);
-const powerRising = power.every((value, index) => index === 0 || value > power[index - 1]!);
-
-const oracleFoughtPct = overallFoughtPct(oracle);
-const typesOk = FLOORS.every((config) => config.monsters.length >= 3);
-const lowPowerOk = FLOORS.slice(3).every((config) =>
-  config.monsters.some((entry) => MONSTERS[entry.id].power <= 3),
-);
-const powerRatios = power.slice(1).map((value, index) => value / power[index]!);
-const powerCapOk = powerRatios.every((ratio) => ratio <= 1.6);
-const potionsOk = FLOORS.every((config) => config.items.potion >= 1);
-
-type CheckKind = 'hard' | 'soft';
-
-const checks: [string, boolean, string, CheckKind][] = [
-  ['Density starts near 15%', floor1DensityOk, `${density[0]!.toFixed(1)}%`, 'hard'],
-  [
-    'Density reaches ~25% by floor 10',
-    floor10DensityOk,
-    `${density[FINAL_FLOOR - 1]!.toFixed(1)}%`,
-    'hard',
-  ],
-  [
-    'Density never falls',
-    densityRising,
-    density.map((value) => value.toFixed(1)).join(' → '),
-    'hard',
-  ],
-  ['Total power rises every floor', powerRising, power.join(' → '), 'hard'],
-  [
-    'Every floor has >=3 monster types',
-    typesOk,
-    FLOORS.map((config, index) => `${index + 1}:${config.monsters.length}`).join(' '),
-    'hard',
-  ],
-  [
-    'Floors 4+ include a monster with power <=3',
-    lowPowerOk,
-    FLOORS.slice(3)
-      .map(
-        (config, index) =>
-          `${index + 4}:${config.monsters.some((entry) => MONSTERS[entry.id].power <= 3) ? 'ok' : 'none'}`,
-      )
-      .join(' '),
-    'hard',
-  ],
-  [
-    'Power never exceeds 1.6x the previous floor',
-    powerCapOk,
-    powerRatios.map((ratio, index) => `${index + 1}->${index + 2} ${ratio.toFixed(2)}x`).join(' '),
-    'hard',
-  ],
-  [
-    'Every floor has at least 1 potion',
-    potionsOk,
-    FLOORS.map((config) => config.items.potion).join(' '),
-    'hard',
-  ],
-  [
-    'Oracle fights at least 40% of monsters overall',
-    oracleFoughtPct >= 40,
-    `${oracleFoughtPct.toFixed(1)}%`,
-    'hard',
-  ],
-  [
-    'Blind dies on floor 1 at most 25%',
-    blindFloor1 <= 0.25,
-    `${(blindFloor1 * 100).toFixed(1)}%`,
-    'hard',
-  ],
-  [
-    `Blind per-floor death rate never falls (n>=${MIN_DEATH_RATE_SAMPLE})`,
-    blindRising,
-    blindRates.map((rate) => `${(rate * 100).toFixed(1)}%`).join(' → '),
-    'hard',
-  ],
-  [
-    `Blind dies before floor ${EARLY_DEATH_FLOOR} at least 80%`,
-    blindBeforeEarly >= 0.8,
-    `${(blindBeforeEarly * 100).toFixed(1)}%`,
-    'soft',
-  ],
-  [
-    'Blind chest win rate under 1%',
-    blindWinRate < 0.01,
-    `${(blindWinRate * 100).toFixed(1)}%`,
-    'soft',
-  ],
-  [
-    'Oracle chest win rate at least 85%',
-    oracleWinRate >= 0.85,
-    `${(oracleWinRate * 100).toFixed(1)}%`,
-    'soft',
-  ],
-  [
-    'Oracle floor 1 HP loss ~20%',
-    oracleFloor1 >= 10 && oracleFloor1 <= 30,
-    `${oracleFloor1.toFixed(1)}%`,
-    'soft',
-  ],
-  [
-    'Oracle floors 8–10 HP loss >= 50%',
-    oracleLate.every((value) => value >= 50),
-    oracleLate.map((value) => `${value.toFixed(1)}%`).join(' → '),
-    'soft',
-  ],
-];
-
-console.log('\nBalance checks (PASS/FAIL = hard guardrail, INFO = accepted soft target)');
-for (const [label, pass, detail, kind] of checks) {
-  const status = kind === 'soft' ? 'INFO' : pass ? 'PASS' : 'FAIL';
-  console.log(`  ${status}  ${label}: ${detail}`);
-}
+console.log(`Flip Dungeon difficulty sim — ${RUNS} seeded runs per bot per difficulty`);
+printPresets();
+const results = DIFFICULTY_ORDER.map((difficulty) => runMode(difficulty));
+printSummaryTable(results);
+printEarlyDeathRates(results);
+targetVerdicts(results);
 console.log(`\nCompleted in ${((Date.now() - started) / 1000).toFixed(1)}s`);

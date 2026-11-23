@@ -1,6 +1,15 @@
-import { DEV_FLOOR_START, FINAL_FLOOR, ITEM_RULES, LEVEL_UP_MAX_HP, PLAYER_START } from './config';
+import {
+  DEV_FLOOR_START,
+  DIFFICULTY_ORDER,
+  FINAL_FLOOR,
+  ITEM_RULES,
+  LEVEL_UP_MAX_HP,
+  scaleGold,
+  scrollCarryCap,
+  startingPlayer,
+} from './config';
 import { createFloorState, createRun } from './game/actions';
-import type { GameState, Player } from './game/types';
+import type { Difficulty, GameState, Player } from './game/types';
 
 /**
  * Dev-only shortcuts, read from the URL in dev (`?seed=123&floor=5`) and
@@ -9,6 +18,12 @@ import type { GameState, Player } from './game/types';
 export interface DevStartOptions {
   seed?: number;
   floor?: number;
+  difficulty?: Difficulty;
+  unlockAll?: boolean;
+}
+
+function isDifficulty(value: string): value is Difficulty {
+  return (DIFFICULTY_ORDER as readonly string[]).includes(value);
 }
 
 export function readDevOptions(search: string): DevStartOptions | null {
@@ -27,13 +42,21 @@ export function readDevOptions(search: string): DevStartOptions | null {
     if (floor >= 1 && floor <= FINAL_FLOOR) options.floor = floor;
   }
 
-  return options.seed === undefined && options.floor === undefined ? null : options;
+  const rawDifficulty = params.get('difficulty');
+  if (rawDifficulty !== null && isDifficulty(rawDifficulty)) {
+    options.difficulty = rawDifficulty;
+  }
+
+  if (params.get('unlockAll') === '1') options.unlockAll = true;
+
+  return Object.keys(options).length === 0 ? null : options;
 }
 
 /** Rough stats for a player who has already cleared the floors below `floor`. */
-export function devPlayerForFloor(floor: number): Player {
+export function devPlayerForFloor(floor: number, difficulty: Difficulty = 'normal'): Player {
+  const start = startingPlayer(difficulty);
   const levels = Math.floor((floor - 1) / DEV_FLOOR_START.levelEvery);
-  const maxHp = PLAYER_START.maxHp + levels * LEVEL_UP_MAX_HP;
+  const maxHp = start.maxHp + levels * LEVEL_UP_MAX_HP;
 
   return {
     hp: maxHp,
@@ -42,24 +65,38 @@ export function devPlayerForFloor(floor: number): Player {
       ITEM_RULES.shieldMax,
       Math.floor((floor - 1) / DEV_FLOOR_START.shieldEvery) * ITEM_RULES.shieldPerItem,
     ),
-    level: PLAYER_START.level + levels,
+    level: start.level + levels,
     xp: 0,
-    gold: (floor - 1) * DEV_FLOOR_START.goldPerFloor,
-    scrolls: PLAYER_START.scrolls + Math.floor((floor - 1) / DEV_FLOOR_START.scrollEvery),
+    gold: scaleGold((floor - 1) * DEV_FLOOR_START.goldPerFloor, difficulty),
+    scrolls: Math.min(
+      scrollCarryCap(difficulty),
+      start.scrolls + Math.floor((floor - 1) / DEV_FLOOR_START.scrollEvery),
+    ),
   };
 }
 
 /** Starts a run from the dev options (falling back to a random seed). */
-export function createDevRun(options: DevStartOptions, fallbackSeed: number): GameState {
+export function createDevRun(
+  options: DevStartOptions,
+  fallbackSeed: number,
+  fallbackDifficulty: Difficulty = 'normal',
+): GameState {
   const seed = options.seed ?? fallbackSeed;
   const floor = options.floor ?? 1;
+  const difficulty = options.difficulty ?? fallbackDifficulty;
 
-  if (floor === 1) return createRun(seed);
+  if (floor === 1) return createRun(seed, 1, difficulty);
 
-  return createFloorState(seed, floor, devPlayerForFloor(floor), {
-    monstersSlain: 0,
-    goldEarned: 0,
-    goldSpent: 0,
-    tilesRevealed: 0,
-  });
+  return createFloorState(
+    seed,
+    floor,
+    devPlayerForFloor(floor, difficulty),
+    {
+      monstersSlain: 0,
+      goldEarned: 0,
+      goldSpent: 0,
+      tilesRevealed: 0,
+    },
+    difficulty,
+  );
 }

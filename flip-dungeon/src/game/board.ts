@@ -1,5 +1,5 @@
-import { MONSTERS } from '../config';
-import type { MonsterId, Tile, TileContent } from './types';
+import { monsterPower } from '../config';
+import type { Difficulty, MonsterId, Tile, TileContent } from './types';
 
 export function makeTile(content: TileContent = { kind: 'empty' }): Tile {
   return { content, revealed: false, mark: null, adjacentPower: 0 };
@@ -161,6 +161,7 @@ export function remainingPower(
   index: number,
   width: number,
   height: number,
+  difficulty: Difficulty = 'normal',
 ): number {
   const tile = tiles[index]!;
   let value = tile.adjacentPower;
@@ -170,7 +171,7 @@ export function remainingPower(
     if (neighbour.revealed && neighbour.content.kind === 'monster') {
       value -= neighbour.content.power;
     } else if (!neighbour.revealed && neighbour.mark !== null && neighbour.mark !== 'unknown') {
-      value -= MONSTERS[neighbour.mark].power;
+      value -= monsterPower(neighbour.mark, difficulty);
     }
   }
 

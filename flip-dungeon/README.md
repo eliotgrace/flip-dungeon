@@ -9,7 +9,7 @@ go deeper. Built with Vite, TypeScript (strict), plain DOM and Vitest.
 npm install
 npm run dev      # local dev server
 npm run test     # run the unit tests once
-npm run sim      # balance simulator (1,000 seeded runs per bot)
+npm run sim      # balance simulator (1,000 seeded runs per bot per difficulty)
 npm run build    # type-check and build to dist/
 npm run preview  # serve the production build
 npm run lint     # eslint
@@ -29,6 +29,9 @@ npm run format   # prettier
 - **Milestone 4 — Persistence:** done. Versioned auto-save with Continue (board, marks,
   shop state and finished runs), persisted best results and settings, with graceful fallback
   for corrupt or old-version saves.
+- **Difficulty modes:** done. Easy/Normal/Hard/Hell presets on top of the base floor table,
+  title-screen picker with unlock chain and per-mode bests, shop scheduling, scroll caps and
+  a difficulty balance sim.
 
 Game logic lives in `src/game/` and is pure (no DOM, no `Math.random`, no timers). The UI
 in `src/ui/` renders state and turns pointer/touch/keyboard input into game actions.

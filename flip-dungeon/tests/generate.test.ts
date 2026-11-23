@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { FLOORS, getFloorConfig } from '../src/config';
+import { FLOORS, getFloorConfig, getFloorConfigForDifficulty, monsterPower } from '../src/config';
 import { getNeighbours } from '../src/game/board';
 import { generateFloor } from '../src/game/generate';
-import type { MonsterId, Tile } from '../src/game/types';
+import type { Difficulty, MonsterId, Tile } from '../src/game/types';
 
 function countKind(tiles: Tile[], kind: Tile['content']['kind']): number {
   return tiles.filter((tile) => tile.content.kind === kind).length;
@@ -22,20 +22,22 @@ describe('generateFloor', () => {
     for (const floor of [1, 4, 10]) {
       const profile = getFloorConfig(floor);
       const start = Math.floor((profile.cols * profile.rows) / 2);
-      expect(generateFloor(123456, floor, start)).toEqual(generateFloor(123456, floor, start));
+      expect(generateFloor(123456, floor, start, 'easy')).toEqual(
+        generateFloor(123456, floor, start, 'easy'),
+      );
     }
   });
 
   it('produces a different board for a different seed', () => {
-    const a = generateFloor(1, 1, 20);
-    const b = generateFloor(2, 1, 20);
+    const a = generateFloor(1, 1, 20, 'easy');
+    const b = generateFloor(2, 1, 20, 'easy');
     expect(a.tiles).not.toEqual(b.tiles);
   });
 
   it('keeps the start tile empty and its neighbourhood monster-free', () => {
     for (const runSeed of [1, 42, 2024, 987654321]) {
       for (const start of [0, 5, 24, 47]) {
-        const { width, height, tiles } = generateFloor(runSeed, 1, start);
+        const { width, height, tiles } = generateFloor(runSeed, 1, start, 'easy');
         expect(tiles[start]!.content.kind).toBe('empty');
         expect(tiles[start]!.adjacentPower).toBe(0);
 
@@ -50,7 +52,7 @@ describe('generateFloor', () => {
     FLOORS.forEach((profile, index) => {
       const floor = index + 1;
       const start = Math.floor((profile.cols * profile.rows) / 2);
-      const { width, height, tiles } = generateFloor(777, floor, start);
+      const { width, height, tiles } = generateFloor(777, floor, start, 'easy');
 
       expect(tiles).toHaveLength(profile.cols * profile.rows);
       expect(width).toBe(profile.cols);
@@ -76,7 +78,7 @@ describe('generateFloor', () => {
   });
 
   it('computes adjacent power as the sum of neighbouring monster power', () => {
-    const { width, height, tiles } = generateFloor(4321, 3, 25);
+    const { width, height, tiles } = generateFloor(4321, 3, 25, 'easy');
 
     for (let index = 0; index < tiles.length; index += 1) {
       const expected = getNeighbours(index, width, height).reduce((sum, neighbourIndex) => {
@@ -89,7 +91,7 @@ describe('generateFloor', () => {
 
   it('places the stairs outside the safe zone, never next to the start', () => {
     for (const floor of [1, 2, 3, 4, 5, 6, 7, 8, 9]) {
-      const { width, height, tiles } = generateFloor(1000 + floor, floor, 20);
+      const { width, height, tiles } = generateFloor(1000 + floor, floor, 20, 'easy');
       const stairs = tiles
         .map((tile, index) => ({ tile, index }))
         .filter(({ tile }) => tile.content.kind === 'stairs');
@@ -103,19 +105,19 @@ describe('generateFloor', () => {
 
   it('puts the Dragon on floor 10 and nowhere else, with no stairs on floor 10', () => {
     for (const floor of [1, 2, 3, 4, 5, 6, 7, 8, 9]) {
-      const { tiles } = generateFloor(555, floor, 20);
+      const { tiles } = generateFloor(555, floor, 20, 'easy');
       expect(countMonster(tiles, 'dragon')).toBe(0);
       expect(countKind(tiles, 'stairs')).toBe(1);
     }
 
-    const finalFloor = generateFloor(555, 10, 20);
+    const finalFloor = generateFloor(555, 10, 20, 'easy');
     expect(countMonster(finalFloor.tiles, 'dragon')).toBe(1);
     expect(countKind(finalFloor.tiles, 'stairs')).toBe(0);
     expect(countItem(finalFloor.tiles, 'chest')).toBe(0);
   });
 
   it('never puts loot on the start tile, keeps gold at 1-3 and everything uncollected', () => {
-    const { tiles } = generateFloor(2468, 1, 15);
+    const { tiles } = generateFloor(2468, 1, 15, 'easy');
 
     for (const tile of tiles) {
       if (tile.content.kind !== 'item') continue;
@@ -131,7 +133,7 @@ describe('generateFloor', () => {
   });
 
   it('keeps every monster alive at generation', () => {
-    const { tiles } = generateFloor(13, 2, 30);
+    const { tiles } = generateFloor(13, 2, 30, 'easy');
     for (const tile of tiles) {
       if (tile.content.kind === 'monster') expect(tile.content.alive).toBe(true);
     }
@@ -141,5 +143,46 @@ describe('generateFloor', () => {
     expect(() => generateFloor(1, 1, -1)).toThrow();
     expect(() => generateFloor(1, 1, 48)).toThrow();
     expect(() => generateFloor(1, 11, 0)).toThrow();
+  });
+
+  it('applies the difficulty monster counts and Dragon power while generating', () => {
+    const difficulties: Difficulty[] = ['easy', 'normal', 'hard', 'hell'];
+    for (const difficulty of difficulties) {
+      for (const floor of [1, 2, 3, 4, 10]) {
+        const profile = getFloorConfigForDifficulty(difficulty, floor);
+        const start = Math.floor((profile.cols * profile.rows) / 2);
+        const { tiles } = generateFloor(999, floor, start, difficulty);
+
+        for (const entry of profile.monsters) {
+          expect(countMonster(tiles, entry.id)).toBe(entry.count);
+        }
+
+        if (floor === 10) {
+          expect(countMonster(tiles, 'dragon')).toBe(1);
+          const dragon = tiles.find(
+            (tile) => tile.content.kind === 'monster' && tile.content.monster === 'dragon',
+          );
+          expect(dragon?.content.kind).toBe('monster');
+          if (dragon?.content.kind === 'monster') {
+            expect(dragon.content.power).toBe(monsterPower('dragon', difficulty));
+          }
+        }
+      }
+    }
+  });
+
+  it('uses each difficulty potion and scroll counts on the generated board', () => {
+    for (const difficulty of ['easy', 'normal', 'hard', 'hell'] as Difficulty[]) {
+      const profile = getFloorConfigForDifficulty(difficulty, 10);
+      const start = Math.floor((profile.cols * profile.rows) / 2);
+      const { tiles } = generateFloor(2468, 10, start, difficulty);
+
+      expect(countItem(tiles, 'potion')).toBe(profile.items.potion);
+      expect(countItem(tiles, 'scroll')).toBe(profile.items.scroll);
+    }
+
+    expect(getFloorConfigForDifficulty('hard', 10).items.potion).toBe(1);
+    expect(getFloorConfigForDifficulty('hell', 1).items.potion).toBe(1);
+    expect(getFloorConfigForDifficulty('hell', 10).items.scroll).toBe(0);
   });
 });

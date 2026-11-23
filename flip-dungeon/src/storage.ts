@@ -1,5 +1,6 @@
-import { FINAL_FLOOR, SAVE_VERSION } from './config';
+import { FINAL_FLOOR, SAVE_VERSION, nextDifficulty } from './config';
 import type {
+  Difficulty,
   GameState,
   ItemId,
   MonsterId,
@@ -14,8 +15,11 @@ import type {
 const SETTINGS_KEY = 'flipdungeon.settings';
 const RUN_KEY = 'flipdungeon.run';
 const BEST_KEY = 'flipdungeon.best';
-const BEST_VERSION = 1;
+const UNLOCKS_KEY = 'flipdungeon.unlocks';
+const BEST_VERSION = 2;
+const UNLOCK_VERSION = 1;
 
+const DIFFICULTY_IDS: readonly Difficulty[] = ['easy', 'normal', 'hard', 'hell'];
 const MONSTER_IDS: readonly MonsterId[] = [
   'rat',
   'bat',
@@ -29,6 +33,7 @@ const ITEM_IDS: readonly ItemId[] = ['gold', 'potion', 'shield', 'scroll', 'hear
 const SHOP_IDS: readonly ShopOfferId[] = ['potion', 'scroll', 'shield', 'maxHp'];
 const STATUSES: readonly Status[] = ['awaitingFirstTap', 'playing', 'shop', 'dead', 'won'];
 
+const DIFFICULTY_SET = new Set<string>(DIFFICULTY_IDS);
 const MONSTER_SET = new Set<string>(MONSTER_IDS);
 const ITEM_SET = new Set<string>(ITEM_IDS);
 const SHOP_SET = new Set<string>(SHOP_IDS);
@@ -40,6 +45,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isInt(value: unknown, min: number, max = Number.MAX_SAFE_INTEGER): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+}
+
+function isDifficulty(value: unknown): value is Difficulty {
+  return typeof value === 'string' && DIFFICULTY_SET.has(value);
 }
 
 function isMonsterId(value: unknown): value is MonsterId {
@@ -119,6 +128,7 @@ function isTile(value: unknown): value is Tile {
 export function isGameState(value: unknown): value is GameState {
   if (!isRecord(value)) return false;
   if (value.version !== SAVE_VERSION) return false;
+  if (!isDifficulty(value.difficulty)) return false;
   if (!isInt(value.runSeed, 0, 0xffffffff)) return false;
   if (!isInt(value.floor, 1, FINAL_FLOOR)) return false;
   if (!isInt(value.width, 1, 50) || !isInt(value.height, 1, 50)) return false;
@@ -147,56 +157,90 @@ export interface BestResult {
   wins: number;
 }
 
-const DEFAULT_BEST: BestResult = {
-  floor: 0,
-  level: 0,
-  gold: 0,
-  runs: 0,
-  wins: 0,
-};
+export type BestBook = Record<Difficulty, BestResult>;
 
-function readBest(): BestResult {
+function emptyBest(): BestResult {
+  return { floor: 0, level: 0, gold: 0, runs: 0, wins: 0 };
+}
+
+function emptyBestBook(): BestBook {
+  return {
+    easy: emptyBest(),
+    normal: emptyBest(),
+    hard: emptyBest(),
+    hell: emptyBest(),
+  };
+}
+
+function isBestResult(value: unknown): value is BestResult {
+  if (!isRecord(value)) return false;
+  return (
+    isInt(value.floor, 0, FINAL_FLOOR) &&
+    isInt(value.level, 0) &&
+    isInt(value.gold, 0) &&
+    isInt(value.runs, 0) &&
+    isInt(value.wins, 0) &&
+    value.wins <= value.runs
+  );
+}
+
+function bestFrom(value: unknown): BestResult {
+  return isBestResult(value)
+    ? {
+        floor: value.floor,
+        level: value.level,
+        gold: value.gold,
+        runs: value.runs,
+        wins: value.wins,
+      }
+    : emptyBest();
+}
+
+function readBestBook(): BestBook {
   try {
     const raw = localStorage.getItem(BEST_KEY);
-    if (!raw) return { ...DEFAULT_BEST };
+    if (!raw) return emptyBestBook();
 
     const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed) || parsed.version !== BEST_VERSION) return { ...DEFAULT_BEST };
+    if (!isRecord(parsed)) return emptyBestBook();
 
-    const floor = parsed.floor;
-    const level = parsed.level;
-    const gold = parsed.gold;
-    const runs = parsed.runs;
-    const wins = parsed.wins;
-    if (
-      !isInt(floor, 0, FINAL_FLOOR) ||
-      !isInt(level, 0) ||
-      !isInt(gold, 0) ||
-      !isInt(runs, 0) ||
-      !isInt(wins, 0) ||
-      wins > runs
-    ) {
-      return { ...DEFAULT_BEST };
+    // M4 stored one global best at version 1; keep it as the Normal best.
+    if (parsed.version === 1) {
+      const book = emptyBestBook();
+      book.normal = bestFrom(parsed);
+      return book;
     }
 
-    return { floor, level, gold, runs, wins };
+    if (parsed.version !== BEST_VERSION || !isRecord(parsed.byDifficulty)) {
+      return emptyBestBook();
+    }
+
+    const book = emptyBestBook();
+    for (const difficulty of DIFFICULTY_IDS) {
+      book[difficulty] = bestFrom(parsed.byDifficulty[difficulty]);
+    }
+    return book;
   } catch {
-    return { ...DEFAULT_BEST };
+    return emptyBestBook();
   }
 }
 
-function writeBest(best: BestResult): void {
+function writeBestBook(book: BestBook): void {
   try {
-    localStorage.setItem(BEST_KEY, JSON.stringify({ version: BEST_VERSION, ...best }));
+    localStorage.setItem(BEST_KEY, JSON.stringify({ version: BEST_VERSION, byDifficulty: book }));
   } catch {
     // Not fatal: best results simply do not persist.
   }
 }
 
+export function readBestResult(difficulty: Difficulty): BestResult {
+  return readBestBook()[difficulty];
+}
+
 /**
- * Folds one finished run into the saved best result. The displayed best is a
- * single coherent run (highest floor, then level, then gold); runs/wins count
- * every finished run.
+ * Folds one finished run into that difficulty's best result. The displayed best
+ * is one coherent run (highest floor, then level, then gold); runs/wins count
+ * every finished run. A win also unlocks the next difficulty.
  */
 export function mergeBest(previous: BestResult, state: GameState, won: boolean): BestResult {
   const candidate = {
@@ -219,14 +263,59 @@ export function mergeBest(previous: BestResult, state: GameState, won: boolean):
   };
 }
 
-export function readBestResult(): BestResult {
-  return readBest();
+export function recordRun(state: GameState, won: boolean): BestResult {
+  const book = readBestBook();
+  const next = mergeBest(book[state.difficulty], state, won);
+  book[state.difficulty] = next;
+  writeBestBook(book);
+
+  if (won) unlockNext(state.difficulty);
+  return next;
 }
 
-export function recordRun(state: GameState, won: boolean): BestResult {
-  const next = mergeBest(readBest(), state, won);
-  writeBest(next);
-  return next;
+function normalizeUnlocks(values: readonly Difficulty[]): Difficulty[] {
+  const set = new Set<Difficulty>(['easy', 'normal', ...values]);
+  return DIFFICULTY_IDS.filter((difficulty) => set.has(difficulty));
+}
+
+function writeUnlocks(values: readonly Difficulty[]): void {
+  try {
+    localStorage.setItem(
+      UNLOCKS_KEY,
+      JSON.stringify({ version: UNLOCK_VERSION, unlocked: normalizeUnlocks(values) }),
+    );
+  } catch {
+    // Not fatal: unlocks simply do not persist.
+  }
+}
+
+export function readUnlocks(): Difficulty[] {
+  try {
+    const raw = localStorage.getItem(UNLOCKS_KEY);
+    if (!raw) return normalizeUnlocks([]);
+
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed) || parsed.version !== UNLOCK_VERSION || !Array.isArray(parsed.unlocked)) {
+      return normalizeUnlocks([]);
+    }
+
+    return normalizeUnlocks(parsed.unlocked.filter(isDifficulty));
+  } catch {
+    return normalizeUnlocks([]);
+  }
+}
+
+export function unlockNext(difficulty: Difficulty): void {
+  const next = nextDifficulty(difficulty);
+  if (!next) return;
+  const unlocks = readUnlocks();
+  if (unlocks.includes(next)) return;
+  writeUnlocks([...unlocks, next]);
+}
+
+/** Dev-only helper for `?unlockAll=1`. */
+export function unlockAllDifficulties(): void {
+  writeUnlocks(DIFFICULTY_IDS);
 }
 
 /** Parses a saved-run envelope; returns null for missing, corrupt or old saves. */

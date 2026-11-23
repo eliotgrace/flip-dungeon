@@ -56,6 +56,8 @@ Revealed items are **not** collected automatically — the player taps a reveale
 
 Tapping a potion while at full HP does nothing: it stays on the board and is not consumed.
 
+Scrolls have a difficulty carry cap (Easy/Normal 3, Hard 2, Hell 1). A scroll at the cap cannot be picked up; it converts to +2 gold instead. The shop disables its scroll offer at the cap.
+
 ### 2.5 Using a scroll
 - An inventory button shows scroll count. Tapping it enters **scroll targeting mode** (clear visual state, cancel button). The next tile tap applies the scroll. Cascades still apply from every revealed `0` empty tile in the area.
 - The scroll reveals marked tiles too, clearing the mark; marks only protect against ordinary taps and cascades.
@@ -63,7 +65,8 @@ Tapping a potion while at full HP does nothing: it stays on the board and is not
 
 ### 2.6 Stairs & floor progression
 - Revealing the stairs shows them. Tapping revealed stairs → confirm dialog ("Descend to floor N+1?") → **floor summary + shop** screen (§2.8) → next floor.
-- **Clear bonus:** if every non-monster tile is revealed when descending, award +5 gold and show "Floor cleared!". Monsters — hidden, marked, alive or defeated — never block the bonus, and items only need to be revealed, not collected.
+- The floor summary always appears. Shop offers appear only when the difficulty schedules a shop after that floor (Easy/Normal every floor, Hard 3/6/9, Hell 5/8/9); otherwise the screen has a Continue button only.
+- **Clear bonus:** if every non-monster tile is revealed when descending, award +5 gold (scaled by the difficulty gold multiplier) and show "Floor cleared!". Monsters — hidden, marked, alive or defeated — never block the bonus, and items only need to be revealed, not collected.
 - Descending requires the stairs to be revealed; floor 10 has no stairs.
 
 ### 2.7 XP and levelling
@@ -80,10 +83,11 @@ A compact screen with the floor summary at the top, 3–4 offers and a "To floor
 | +3 Shield (max 6) | 8 gold |
 | +3 Max HP (also heals 3) | 10 gold |
 
-All prices and amounts live in `SHOP` / `ITEM_RULES` in `src/config.ts`. The shop sets the run status to `shop`; `leaveShop` starts the next floor.
+All prices and amounts live in `SHOP` / `ITEM_RULES` in `src/config.ts`; prices are multiplied by the difficulty's shop price multiplier and rounded. The shop sets the run status to `shop`; `leaveShop` starts the next floor. The scroll offer is disabled at the scroll carry cap.
 
 ### 2.9 Win / lose
-- **Win:** floor 10 contains the **Dragon** (power 9) and the stairs are replaced by a treasure chest that only appears after the Dragon is defeated, on the tile where it fell. Defeating the Dragon puts a revealed chest there; tapping it wins the run.
+- **Win:** floor 10 contains the **Dragon** (base power 9, overridden per difficulty in §4.4) and the stairs are replaced by a treasure chest that only appears after the Dragon is defeated, on the tile where it fell. Defeating the Dragon puts a revealed chest there; tapping it wins the run.
+- Winning a difficulty unlocks the next one (Normal → Hard, Hard → Hell) and records that difficulty's best result.
 - **Lose:** HP reaches 0. Show the run summary: floor reached, level, gold left, gold earned/spent, monsters slain, tiles revealed and cause of death.
 
 ### 2.10 Marking (flags with monster values)
@@ -102,12 +106,14 @@ All prices and amounts live in `SHOP` / `ITEM_RULES` in `src/config.ts`. The sho
 
 | Stat | Start |
 |---|---|
-| HP / Max HP | 10 / 10 |
+| HP / Max HP | 10 / 10 (Hard and Hell 8 / 8) |
 | Shield | 0 |
 | Level | 1 |
 | XP | 0 |
 | Gold | 0 |
 | Scrolls | 1 |
+
+Add §4.4's other modifiers (Dragon power, gold, potions, shops, scroll cap, level-up heal) on top of these stats.
 
 ---
 
@@ -123,7 +129,7 @@ All prices and amounts live in `SHOP` / `ITEM_RULES` in `src/config.ts`. The sho
 | 4 | Goblin | 👺 |
 | 5 | Ghost | 👻 |
 | 6 | Ogre | 👹 |
-| 9 | Dragon (floor 10 only) | 🐉 |
+| 9 | Dragon (base; difficulty override 12/15/15/25) | 🐉 |
 
 ### 4.2 Floor table (hand-designed, guardrail-checked)
 
@@ -144,9 +150,7 @@ Every floor 1–9 has exactly one stairs tile. Floor 10 has no stairs; the chest
 
 This is the hand-designed table with only the ±1 count changes needed to satisfy the hard guardrails: floor 1 bat 2→1 plus a skeleton (three types), floor 2 rat 4→5 (keeps the 1.6× chain), and floor 3 bat 3→2 / goblin 1→2 (power 21, so floor 3→4 is 1.52×). The original table had two monster types on floor 1 and a 1.68× power jump at floor 3→4.
 
-Density runs 14.6% → 25.7% and total monster power 10 → 87. All hard guardrails pass: 3+ monster types per floor, a power ≤3 monster on floors 4+, ≤1.6× power growth per floor, at least one potion per floor, and the oracle fights 56.1% of monsters overall (it beelines a survivable Dragon on floor 10).
-
-Soft targets are reported as **INFO**, not FAIL, because their misses were accepted with the hand-designed table. With the M3 shop and the chest as the win condition: oracle chest win 99.7% (target 85%), blind chest win 2.0% (target under 1%), blind dies before floor 6 36.9% (target 80%), oracle floor 1 HP loss 41.7% (target ~20%) and oracle floors 8–10 drawdowns 40.0%/53.1%/20.0% (target 50%+ on 8–10). Same seeds with purchases disabled: blind floor-10 reaches 4.5% → 8.3% and early deaths 52.4% → 36.9%, while oracle chest wins barely move (99.5% → 99.7%). The shop clearly helps a weak/random player and is nearly irrelevant to a perfect oracle; no balance values were retuned.
+Density runs 14.6% → 25.7% and total monster power 10 → 87. The base table's hard guardrails still pass. Difficulty-specific targets and final sim results are in §4.4; soft targets remain INFO.
 
 ### 4.3 Generation rules
 1. Wait for the player's first tap on the floor (tile `start`).
@@ -159,20 +163,44 @@ Soft targets are reported as **INFO**, not FAIL, because their misses were accep
 
 Use a **seeded PRNG** (e.g. mulberry32) so runs are reproducible from a seed. Store the seed in the state. A run seed derives per-floor seeds (`runSeed + floor`).
 
+### 4.4 Difficulty presets (final, tuned)
+
+Difficulty is a set of modifiers applied on top of the base floor table (§4.2), not a separate table.
+
+| Modifier | Easy | Normal | Hard | Hell |
+|---|---|---|---|---|
+| Shops after floors | all | all | 3, 6, 9 | 5, 8, 9 |
+| Gold multiplier | 1 | 0.75 | 0.45 | 0.5 |
+| Shop price multiplier | 1 | 1.25 | 1.4 | 1.45 |
+| Board potions | base | base | half (min 0) | base |
+| Scroll carry cap | 3 | 3 | 2 | 1 |
+| Board scrolls | base | base | base | 0 |
+| Extra monsters | 0 | +1 weakest type on floors 1–3 | +15% | +25% |
+| Level-up heal | 4 | 4 | 4 | 2 |
+| Starting HP | 10 | 10 | 8 | 8 |
+| Dragon power | 12 | 15 | 15 | 25 |
+
+- Gold income is `round(base × multiplier)` (board gold, clear bonus and shield overflow). Shop prices are `max(1, round(base × price multiplier))`.
+- Hard/Hell extra monsters: `round(total × pct)` extra, spread one at a time across the monster types present in table order.
+- Scrolls beyond the cap cannot be bought (disabled with "At scroll cap") or picked up; a board scroll at the cap converts to +2 gold.
+- Every floor shows the floor summary. The shop section only appears on scheduled floors; otherwise the screen has a Continue button and no offers.
+- **Tuning note:** the first run of the requested presets gave Easy 99.7%, Normal 99.6%, Hard 99.6%, Hell 0.0%. Hard was far too easy and Hell was unwinnable (the oracle reached floor 10 in every mode but could not beat the Dragon). Only preset modifiers were changed: Hard went from 0.6 gold / 1.5 prices / −1 potion / 3 heal / 10 HP / 18 Dragon to 0.45 / 1.4 / half potions / 4 heal / 8 HP / 15 Dragon; Hell went from one shop / 1.5 prices / half potions / 8 HP / 22 Dragon to shops 5/8/9 / 1.45 prices / base potions / 8 HP / 25 Dragon. The base floor table is unchanged.
+- **Final sim (1,000 seeded runs per bot per mode):** Easy 99.7%, Normal 99.6%, Hard 61.4%, Hell 49.1% oracle chest wins; blind median floor 6/6/4/3; oracle floors 8–10 HP loss 36.5/48.7/28.8/48.9%; oracle fought 57.3/55.2/30.5/38.4%. All difficulty targets are INFO and met, including strict win-rate ordering.
+
 ---
 
 ## 5. Screens & UX
 
-1. **Title screen:** game name, "New Run", "Continue" (only when a valid saved run exists), best result and total runs/wins, and a short "How to play". Continue resumes mid-floor, mid-shop, or a finished run's end screen.
+1. **Title screen:** game name, a difficulty picker (Easy/Normal unlocked; Hard/Hell show a lock and “Win on Normal/Hard to unlock”), New Run, Continue (only when a valid saved run exists), the selected mode's best result and runs/wins, and a short "How to play". Continue resumes mid-floor, mid-shop, or a finished run's end screen at its saved difficulty. `?unlockAll=1` unlocks every mode in dev builds.
 2. **Game screen** (portrait-first layout):
-   - **Top HUD:** ❤️ HP/Max (with a bar), 🛡️ shield, ⭐ level + XP bar, 💰 gold, floor number.
+   - **Top HUD:** ❤️ HP/Max (with a bar), 🛡️ shield, ⭐ level + XP bar, 💰 gold, floor number, and a difficulty chip.
    - **Monster legend:** a compact row under the HUD listing every monster type on the floor — emoji, remaining count, power and marked count (`🐀×4 ·1 (2 marked) 🦇×2 ·2`). Hidden until the floor is generated; a fully defeated type stays listed, faded with a struck-through `×0`. A type is highlighted when more tiles are marked than monsters remain. On narrow screens the marked suffix compacts to `(2)` so the legend stays one line; the accessible label keeps the full "2 marked" wording.
    - **Mark picker:** long-press, right-click or a Flag-mode tap opens a small popover on the tile with 🚩 unknown, the floor's monsters (emoji + power) and ✕ clear. 44 px buttons, current mark highlighted, fully on screen, closes on outside tap or Escape.
    - **First-play hint:** a dismissible banner ("Numbers show the total power of nearby monsters. Rats = 1, Bats = 2…") with an × button. It replaces the message line while visible so the board keeps its size on a 360×640 screen, and is dismissed by × or by the first reveal; dismissal is remembered in settings.
    - **Board:** centred, as large as the viewport allows, square tiles. Marked tiles keep the hidden background and show the mark (see §2.10).
    - **Bottom bar:** 🚩 Flag mode toggle, 📜 Scroll (count), ⚙️ Settings. The settings menu holds the remaining-power assist, New run and Quit to title, keeping the bar to three 44 px buttons.
    - **Message line:** short feedback ("A Bat bit you for 2!", "+3 gold", "Level up!").
-3. **Floor summary + Shop screen.** One screen shows the floor's monsters slain, gold earned, tiles revealed, HP/shield and the clear bonus, followed by the four shop offers and gold/spend total. Each offer is one purchase per visit.
+3. **Floor summary + Shop screen.** One screen shows the floor's monsters slain, gold earned, tiles revealed, HP/shield and the clear bonus. When the mode schedules a shop, it also shows the four offers (with difficulty-scaled prices) and gold/spend total; otherwise it shows a short “No shop here” note and a Continue button. Each offer is one purchase per visit.
 4. **Game Over screen** and **Victory screen** with run stats (floor, level, gold left/earned/spent, monsters slain, tiles revealed, seed) and "Play again" / "Title".
 
 ### Visual feedback (keep it simple, CSS-driven)
@@ -281,6 +309,7 @@ interface RunStats {
 
 interface GameState {
   version: number;          // save format version
+  difficulty: Difficulty;   // easy | normal | hard | hell
   runSeed: number;
   floor: number;
   width: number; height: number;
@@ -308,11 +337,12 @@ type GameEvent =
 ```
 
 ### 7.4 Persistence (`localStorage`)
-- `flipdungeon.run`: the current `GameState` in a versioned envelope, saved after **every state-changing action** (first tap, reveal, mark, scroll, descend, shop purchase, leave shop, new run, death/victory). This includes `status`, marks, `shopBought`, `floorStartStats`, `resultRecorded` and all stats. On load it is structurally validated; corrupt, incomplete or old-version saves are removed gracefully, so the title simply omits Continue. A finished run's save is kept while its end screen is open (refresh still resumes it) and is cleared when the end screen is dismissed to the title or a new run starts.
-- `flipdungeon.best`: best floor/level/gold (highest floor, then level, then gold left) from one coherent run, plus total runs/wins, in its own versioned envelope. Recorded once per finished run via `resultRecorded`, so reloading an end screen never double-counts. Abandoned runs are not counted.
+- `flipdungeon.run`: the current `GameState` in a versioned envelope (`SAVE_VERSION` 4), saved after **every state-changing action** (first tap, reveal, mark, scroll, descend, shop purchase, leave shop, new run, death/victory). This includes `difficulty`, `status`, marks, `shopBought`, `floorStartStats`, `resultRecorded` and all stats. On load it is structurally validated; corrupt, incomplete or old-version saves are removed gracefully, so the title simply omits Continue. A finished run's save is kept while its end screen is open (refresh still resumes it) and is cleared when the end screen is dismissed to the title or a new run starts.
+- `flipdungeon.best`: a versioned per-difficulty best book (highest floor, then level, then gold left) plus runs/wins per mode. Recorded once per finished run via `resultRecorded`, so reloading an end screen never double-counts. Abandoned runs are not counted. Version 1 (single M4 best) migrates into Normal.
+- `flipdungeon.unlocks`: the unlocked difficulty list (always at least Easy/Normal). Winning Normal unlocks Hard, winning Hard unlocks Hell; `?unlockAll=1` unlocks all in dev.
 - `flipdungeon.settings`: sound on/off, reduced motion override, remaining-power assist and first-play hint dismissal.
 - Wrap all storage access in try/catch (private browsing can throw). Include `version`, and discard incompatible saves gracefully.
-- On refresh the app opens the title; Continue restores the exact saved state (board, marks, shop, or end screen).
+- On refresh the app opens the title; Continue restores the exact saved state (board, marks, shop, or end screen) at its saved difficulty.
 - Note: saves are per device/browser. Cross-device sync is out of scope.
 
 ---
@@ -360,9 +390,16 @@ type GameEvent =
 
 ### Milestone 4: Persistence
 - Auto-save after every state-changing action, "Continue" on the title screen, best results, settings. Versioned saves with graceful fallback.
-- **Implemented:** versioned run saves (board, marks, shop stock, status, stats), Continue restoring mid-floor/shop/end screens, persisted best result with runs/wins and once-per-run recording, and corrupt/old-save cleanup. `SAVE_VERSION` is 3.
-- **Tests:** run round-trips (marks and shop state), corrupt JSON/old version/structurally invalid saves are discarded, storage failures are non-fatal, best results merge coherently and ignore corrupt data, settings persist.
+- **Implemented:** versioned run saves (difficulty, board, marks, shop stock, status, stats), Continue restoring mid-floor/shop/end screens, per-difficulty best results with runs/wins and once-per-run recording, unlock persistence, and corrupt/old-save cleanup. `SAVE_VERSION` is 4.
+- **Tests:** run round-trips (marks, shop state and difficulty), corrupt JSON/old version/structurally invalid saves are discarded, storage failures are non-fatal, per-difficulty bests and unlocks merge correctly and ignore corrupt data, settings persist.
 - **Done when:** refreshing the page mid-floor (including mid-shop) resumes exactly where you were; a corrupted/old save doesn't crash the game.
+
+### Post-M4: Difficulty modes
+- Four data-driven presets in `config.ts` (Easy/Normal/Hard/Hell) modify the base table (§4.4): shops, gold/price multipliers, potions, scroll cap/board scrolls, extra monsters, level-up heal, starting HP and Dragon power.
+- Title picker with locked modes, unlock chain (Normal win → Hard, Hard win → Hell), per-mode bests, `?unlockAll=1` dev switch.
+- No-shop floors still show the floor summary with Continue; scroll offers and board pickups respect the carry cap.
+- **Tests:** modifier application, scroll cap conversion/disabled offer, shop scheduling, unlock chain/persistence, per-difficulty bests, save difficulty.
+- **Sim:** every bot on every mode; final table in §4.4. All targets met (INFO).
 
 ### Milestone 5: Juice & polish
 - Flip animation, damage shake/flash, level-up effect, floating "+3 💰" / "-2 ❤️" numbers, optional web-audio blips with mute, reduced-motion support, How to Play overlay (3–4 short illustrated steps).
@@ -385,6 +422,8 @@ type GameEvent =
 - [ ] Continue is hidden for corrupt or old-version saves and the game still starts normally.
 - [ ] Shop: each offer can be bought once, disabled offers explain why, gold/spend update immediately, and the summary + shop fit a 360×640 screen without scrolling.
 - [ ] Victory: the Dragon leaves a chest, opening it shows the Victory screen with run stats; title/settings/new-run/quit flows work.
+- [ ] Difficulty picker: Easy/Normal start unlocked; Hard/Hell show 🔒 and the correct “Win on … to unlock” hint; the chain persists, per-mode bests are correct, and `?unlockAll=1` unlocks all in dev.
+- [ ] Difficulty in play: starting HP/level-up heal/Dragon power/potions/scroll cap/shop schedule match §4.4; a no-shop floor shows summary + Continue; a scroll at the cap converts to +2 gold and the shop scroll offer is disabled.
 - [ ] Use Chrome DevTools device emulation during development, but always confirm on a **real phone** too (run `npm run dev -- --host` and open the LAN URL on the phone).
 
 ---

@@ -1,12 +1,19 @@
-import { CLEAR_BONUS_GOLD, MONSTERS } from '../config';
 import {
-  SHOP_OFFERS,
+  CLEAR_BONUS_GOLD,
+  DIFFICULTIES,
+  DIFFICULTY_ORDER,
+  MONSTERS,
+  hasShopAfter,
+  scaleGold,
+} from '../config';
+import {
   floorGains,
   isFloorCleared,
   shopOfferBlockReason,
+  shopOffersFor,
   type ShopBlockReason,
 } from '../game/progression';
-import type { GameState, RunStats, ShopOfferId } from '../game/types';
+import type { Difficulty, GameState, RunStats, ShopOfferId } from '../game/types';
 import type { BestResult } from '../storage';
 import { ITEM_SPRITES } from './sprites';
 
@@ -88,6 +95,7 @@ function appendSeed(dialog: HTMLElement, state: GameState): void {
 function runStatRows(state: GameState): [string, string][] {
   const stats: RunStats = state.stats;
   return [
+    ['Difficulty', DIFFICULTIES[state.difficulty].name],
     ['Floor reached', String(state.floor)],
     ['Level', String(state.player.level)],
     ['Gold left', String(state.player.gold)],
@@ -143,21 +151,62 @@ export function showConfirm(options: ConfirmOptions): void {
 
 export interface TitleOptions {
   best: BestResult;
+  selected: Difficulty;
+  unlocks: Difficulty[];
   canContinue: boolean;
+  continueDifficulty: Difficulty | null;
+  onSelectDifficulty: (difficulty: Difficulty) => void;
   onNewRun: () => void;
   onContinue: () => void;
 }
 
 /** Title screen (§5.1). Continue appears only when a valid saved run exists. */
 export function showTitle(root: HTMLElement, options: TitleOptions): void {
+  const selected = DIFFICULTIES[options.selected];
   const best =
     options.best.runs === 0
-      ? 'Best: —'
-      : `Best: Floor ${options.best.floor}, Level ${options.best.level}, ${options.best.gold} gold`;
+      ? `Best on ${selected.name}: —`
+      : `Best on ${selected.name}: Floor ${options.best.floor}, Level ${options.best.level}, ${options.best.gold} gold`;
   const record =
     options.best.runs === 0
       ? 'No completed runs yet'
       : `${options.best.runs} ${options.best.runs === 1 ? 'run' : 'runs'} · ${options.best.wins} ${options.best.wins === 1 ? 'win' : 'wins'}`;
+  const continueLabel = options.continueDifficulty
+    ? `Continue (${DIFFICULTIES[options.continueDifficulty].name})`
+    : 'Continue';
+
+  const cards = DIFFICULTY_ORDER.map((id, index) => {
+    const preset = DIFFICULTIES[id];
+    const unlocked = options.unlocks.includes(id);
+    const isSelected = id === options.selected;
+    const previous = index > 0 ? DIFFICULTY_ORDER[index - 1] : null;
+    const hint =
+      !unlocked && previous
+        ? `Win on ${DIFFICULTIES[previous].name} to unlock`
+        : isSelected
+          ? 'Selected'
+          : 'Select';
+    const label = unlocked
+      ? `${preset.name}${isSelected ? ', selected' : ''}`
+      : `${preset.name}, locked. ${hint}`;
+    return `
+      <button
+        type="button"
+        class="difficulty-card${isSelected ? ' is-selected' : ''}"
+        data-difficulty="${id}"
+        role="radio"
+        aria-checked="${isSelected}"
+        aria-label="${label}"
+        ${unlocked ? '' : 'disabled aria-disabled="true"'}
+      >
+        <span class="difficulty-name">
+          ${unlocked ? '' : '<span class="difficulty-lock" aria-hidden="true">🔒</span>'}
+          ${preset.name}
+        </span>
+        <span class="difficulty-hint">${hint}</span>
+      </button>
+    `;
+  }).join('');
 
   root.innerHTML = `
     <div class="title-screen">
@@ -167,10 +216,14 @@ export function showTitle(root: HTMLElement, options: TitleOptions): void {
         <p class="title-tagline">
           Flip tiles, read the numbers, fight what you must, and reach floor 10 to slay the Dragon.
         </p>
+        <div class="difficulty-picker" role="radiogroup" aria-label="Difficulty">
+          ${cards}
+        </div>
+        <p class="difficulty-detail">${selected.description}</p>
         <div class="title-actions">
           ${
             options.canContinue
-              ? '<button type="button" class="btn btn-primary" data-continue>Continue</button>'
+              ? `<button type="button" class="btn btn-primary" data-continue>${continueLabel}</button>`
               : ''
           }
           <button type="button" class="btn${options.canContinue ? '' : ' btn-primary'}" data-new-run>New Run</button>
@@ -188,6 +241,14 @@ export function showTitle(root: HTMLElement, options: TitleOptions): void {
       </main>
     </div>
   `;
+
+  for (const button of root.querySelectorAll<HTMLButtonElement>('[data-difficulty]')) {
+    button.addEventListener('click', () => {
+      if (button.disabled) return;
+      const difficulty = button.dataset.difficulty as Difficulty | undefined;
+      if (difficulty) options.onSelectDifficulty(difficulty);
+    });
+  }
 
   root.querySelector<HTMLButtonElement>('[data-continue]')?.addEventListener('click', () => {
     options.onContinue();
@@ -214,6 +275,7 @@ const BLOCK_LABEL: Record<ShopBlockReason, string> = {
   gold: 'Not enough gold',
   'full-hp': 'HP is full',
   'shield-full': 'Shield is full',
+  'scroll-cap': 'At scroll cap',
 };
 
 export interface ShopOptions {
@@ -245,13 +307,19 @@ export function showShop(options: ShopOptions): void {
     const gains = floorGains(state);
     const cleared = isFloorCleared(state.tiles);
     const nextFloor = state.floor + 1;
+    const canShop = hasShopAfter(state.difficulty, state.floor);
+    const offers = shopOffersFor(state.difficulty);
+    const difficultyName = DIFFICULTIES[state.difficulty].name;
 
     dialog.innerHTML = `
       <h2 id="shop-title">Floor ${state.floor} ${cleared ? 'cleared' : 'complete'}</h2>
       <p class="shop-sub">
+        ${difficultyName} ·
         ${
-          cleared ? `Clear bonus: +${CLEAR_BONUS_GOLD} gold. ` : 'The stairs are behind you. '
-        }Catch your breath, then descend to floor ${nextFloor}.
+          cleared
+            ? `clear bonus: +${scaleGold(CLEAR_BONUS_GOLD, state.difficulty)} gold. `
+            : 'the stairs are behind you. '
+        }${canShop ? `Catch your breath, then descend to floor ${nextFloor}.` : `No shop after this floor — continue to floor ${nextFloor}.`}
       </p>
       <dl class="stats shop-summary">
         <div><dt>Monsters slain</dt><dd>${gains.monstersSlain}</dd></div>
@@ -259,35 +327,43 @@ export function showShop(options: ShopOptions): void {
         <div><dt>Tiles revealed</dt><dd>${gains.tilesRevealed}</dd></div>
         <div><dt>HP / shield</dt><dd>${state.player.hp}/${state.player.maxHp} · ${state.player.shield}</dd></div>
       </dl>
-      <h3 class="shop-heading">Shop</h3>
-      <div class="shop-offers">
-        ${SHOP_OFFERS.map((offer) => {
-          const block = shopOfferBlockReason(state.player, state.shopBought, offer);
-          const disabled = block === null ? '' : ' disabled';
-          const label =
-            block === null
-              ? `${offer.name}: ${offer.description}, ${offer.price} gold`
-              : `${offer.name}: ${BLOCK_LABEL[block]}`;
-          return `
-            <button
-              type="button"
-              class="shop-offer"
-              data-offer="${offer.id}"
-              aria-label="${label}"
-              title="${label}"${disabled}
-            >
-              <span class="shop-offer-icon" aria-hidden="true">${SHOP_ICONS[offer.id]}</span>
-              <span class="shop-offer-text">
-                <span class="shop-offer-name">${offer.name}</span>
-                <span class="shop-offer-detail">${offer.description}</span>
-              </span>
-              <span class="shop-offer-price">${
-                block === null ? `${offer.price} 💰` : BLOCK_LABEL[block]
-              }</span>
-            </button>
-          `;
-        }).join('')}
-      </div>
+      ${
+        canShop
+          ? `
+        <h3 class="shop-heading">Shop</h3>
+        <div class="shop-offers">
+          ${offers
+            .map((offer) => {
+              const block = shopOfferBlockReason(state, offer);
+              const disabled = block === null ? '' : ' disabled';
+              const label =
+                block === null
+                  ? `${offer.name}: ${offer.description}, ${offer.price} gold`
+                  : `${offer.name}: ${BLOCK_LABEL[block]}`;
+              return `
+                <button
+                  type="button"
+                  class="shop-offer"
+                  data-offer="${offer.id}"
+                  aria-label="${label}"
+                  title="${label}"${disabled}
+                >
+                  <span class="shop-offer-icon" aria-hidden="true">${SHOP_ICONS[offer.id]}</span>
+                  <span class="shop-offer-text">
+                    <span class="shop-offer-name">${offer.name}</span>
+                    <span class="shop-offer-detail">${offer.description}</span>
+                  </span>
+                  <span class="shop-offer-price">${
+                    block === null ? `${offer.price} 💰` : BLOCK_LABEL[block]
+                  }</span>
+                </button>
+              `;
+            })
+            .join('')}
+        </div>
+      `
+          : '<p class="shop-no-shop">No shop on this floor. Your gold and gear carry to the next floor.</p>'
+      }
       <p class="shop-gold">💰 ${state.player.gold} gold${
         gains.goldSpent > 0 ? ` · spent ${gains.goldSpent} here` : ''
       }</p>
@@ -304,7 +380,7 @@ export function showShop(options: ShopOptions): void {
         const before = state;
         state = options.onBuy(offerId);
         if (state === before) return;
-        purchaseMessage = `Bought ${SHOP_OFFERS.find((offer) => offer.id === offerId)?.name ?? 'item'}.`;
+        purchaseMessage = `Bought ${offers.find((offer) => offer.id === offerId)?.name ?? 'item'}.`;
         render(true);
       });
     }

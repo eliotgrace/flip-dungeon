@@ -1,9 +1,15 @@
 import './styles.css';
-import { CLEAR_BONUS_GOLD, MONSTERS, getFloorConfig } from './config';
+import {
+  CLEAR_BONUS_GOLD,
+  getFloorConfigForDifficulty,
+  MONSTERS,
+  monsterPower,
+  scaleGold,
+} from './config';
 import { createDevRun, readDevOptions } from './dev';
 import { buy, createRun, descend, leaveShop, reveal, setMark, useScroll } from './game/actions';
 import { isFloorCleared } from './game/progression';
-import type { GameEvent, GameState, TileMark } from './game/types';
+import type { Difficulty, GameEvent, GameState, TileMark } from './game/types';
 import {
   clearRun,
   dismissHint,
@@ -11,9 +17,11 @@ import {
   isHintDismissed,
   loadRun,
   readBestResult,
+  readUnlocks,
   recordRun,
   saveRun,
   setAssistEnabled,
+  unlockAllDifficulties,
   type BestResult,
 } from './storage';
 import { attachBoardInput } from './ui/input';
@@ -49,7 +57,9 @@ function describeCollected(before: GameState, after: GameState, event: Collected
         ? `🛡️ +${after.player.shield - before.player.shield} shield (now ${after.player.shield}).`
         : `${ITEM_SPRITES.gold} Shield maxed — +${event.amount ?? 0} gold.`;
     case 'scroll':
-      return `${ITEM_SPRITES.scroll} Scroll of Sight added.`;
+      return after.player.scrolls > before.player.scrolls
+        ? `${ITEM_SPRITES.scroll} Scroll of Sight added.`
+        : `${ITEM_SPRITES.gold} Scroll cap — +${event.amount ?? 0} gold.`;
     case 'heart':
       return `${ITEM_SPRITES.heart} +${after.player.maxHp - before.player.maxHp} max HP.`;
     case 'chest':
@@ -127,6 +137,9 @@ class Game {
   private view: GameView | null = null;
   private detachInput: (() => void) | null = null;
   private best: BestResult;
+  private unlocks: Difficulty[];
+  private selectedDifficulty: Difficulty = 'normal';
+  private difficultyChosen = false;
   private savedRun: GameState | null = null;
   private readonly root: HTMLElement;
 
@@ -134,7 +147,18 @@ class Game {
     this.root = root;
     this.assist = isAssistEnabled();
     this.hintShown = !isHintDismissed();
-    this.best = readBestResult();
+
+    if (import.meta.env.DEV) {
+      const dev = readDevOptions(window.location.search);
+      if (dev?.unlockAll) unlockAllDifficulties();
+      if (dev?.difficulty) {
+        this.selectedDifficulty = dev.difficulty;
+        this.difficultyChosen = true;
+      }
+    }
+
+    this.unlocks = readUnlocks();
+    this.best = readBestResult(this.selectedDifficulty);
     this.showTitleScreen();
   }
 
@@ -148,11 +172,31 @@ class Game {
 
   private showTitleScreen(): void {
     this.teardownGame();
-    this.best = readBestResult();
+    this.unlocks = readUnlocks();
     this.savedRun = loadRun();
+    if (
+      !this.difficultyChosen &&
+      this.savedRun &&
+      this.unlocks.includes(this.savedRun.difficulty)
+    ) {
+      this.selectedDifficulty = this.savedRun.difficulty;
+    }
+    if (!this.unlocks.includes(this.selectedDifficulty)) {
+      this.selectedDifficulty = 'normal';
+    }
+    this.best = readBestResult(this.selectedDifficulty);
     showTitle(this.root, {
       best: this.best,
+      selected: this.selectedDifficulty,
+      unlocks: this.unlocks,
       canContinue: this.savedRun !== null,
+      continueDifficulty: this.savedRun?.difficulty ?? null,
+      onSelectDifficulty: (difficulty) => {
+        if (!this.unlocks.includes(difficulty)) return;
+        this.difficultyChosen = true;
+        this.selectedDifficulty = difficulty;
+        this.showTitleScreen();
+      },
       onNewRun: () => this.promptNewRun(),
       onContinue: () => this.continueRun(),
     });
@@ -160,6 +204,7 @@ class Game {
 
   private startRun(): void {
     this.state = this.newInitialState();
+    this.selectedDifficulty = this.state.difficulty;
     this.flagMode = false;
     this.scrollMode = false;
     this.runEnded = false;
@@ -179,6 +224,7 @@ class Game {
 
     this.savedRun = null;
     this.state = state;
+    this.selectedDifficulty = state.difficulty;
     this.flagMode = false;
     this.scrollMode = false;
     this.runEnded = false;
@@ -240,10 +286,10 @@ class Game {
 
     if (import.meta.env.DEV) {
       const dev = readDevOptions(window.location.search);
-      if (dev) return createDevRun(dev, seed);
+      if (dev) return createDevRun(dev, seed, this.selectedDifficulty);
     }
 
-    return createRun(seed);
+    return createRun(seed, 1, this.selectedDifficulty);
   }
 
   private hideHint(): void {
@@ -329,12 +375,18 @@ class Game {
   }
 
   private floorMonsterTypes(): MarkPickerMonster[] {
-    const ids = new Set(getFloorConfig(this.state.floor).monsters.map((entry) => entry.id));
+    const ids = new Set(
+      getFloorConfigForDifficulty(this.state.difficulty, this.state.floor).monsters.map(
+        (entry) => entry.id,
+      ),
+    );
     return [...ids]
-      .sort((a, b) => MONSTERS[a].power - MONSTERS[b].power)
+      .sort(
+        (a, b) => monsterPower(a, this.state.difficulty) - monsterPower(b, this.state.difficulty),
+      )
       .map((monster) => ({
         monster,
-        power: MONSTERS[monster].power,
+        power: monsterPower(monster, this.state.difficulty),
         sprite: MONSTER_SPRITES[monster],
         name: MONSTERS[monster].name,
       }));
@@ -455,7 +507,7 @@ class Game {
     showConfirm({
       title: `Descend to floor ${nextFloor}?`,
       body: cleared
-        ? `Floor cleared! +${CLEAR_BONUS_GOLD} gold.`
+        ? `Floor cleared! +${scaleGold(CLEAR_BONUS_GOLD, this.state.difficulty)} gold.`
         : `Leave floor ${this.state.floor} and go deeper.`,
       confirmLabel: 'Descend',
       cancelLabel: 'Stay',
@@ -544,7 +596,8 @@ class Game {
       this.state = { ...this.state, resultRecorded: true };
       saveRun(this.state);
     }
-    this.best = readBestResult();
+    this.best = readBestResult(this.state.difficulty);
+    this.unlocks = readUnlocks();
 
     const options = {
       onRestart: () => this.startRun(),

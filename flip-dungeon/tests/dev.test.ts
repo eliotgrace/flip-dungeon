@@ -22,6 +22,13 @@ describe('readDevOptions', () => {
     expect(readDevOptions('?seed=42&floor=7')).toEqual({ seed: 42, floor: 7 });
   });
 
+  it('parses a difficulty and the unlock-all switch', () => {
+    expect(readDevOptions('?difficulty=hell')).toEqual({ difficulty: 'hell' });
+    expect(readDevOptions('?unlockAll=1')).toEqual({ unlockAll: true });
+    expect(readDevOptions('?difficulty=nope')).toBeNull();
+    expect(readDevOptions('?unlockAll=0')).toBeNull();
+  });
+
   it('returns null when no usable parameter is present', () => {
     expect(readDevOptions('')).toBeNull();
     expect(readDevOptions('?foo=bar')).toBeNull();
@@ -50,7 +57,7 @@ describe('devPlayerForFloor', () => {
   });
 
   it('scales level, HP, shield, gold and scrolls for a deeper floor', () => {
-    const player = devPlayerForFloor(5);
+    const player = devPlayerForFloor(5, 'easy');
     const levels = Math.floor((5 - 1) / DEV_FLOOR_START.levelEvery);
 
     expect(player.level).toBe(PLAYER_START.level + levels);
@@ -64,6 +71,15 @@ describe('devPlayerForFloor', () => {
     expect(player.scrolls).toBe(
       PLAYER_START.scrolls + Math.floor((5 - 1) / DEV_FLOOR_START.scrollEvery),
     );
+  });
+
+  it('uses the difficulty starting HP and gold/scroll modifiers', () => {
+    expect(devPlayerForFloor(1, 'hard').maxHp).toBe(8);
+    expect(devPlayerForFloor(1, 'hell').maxHp).toBe(8);
+    expect(devPlayerForFloor(5, 'hell').gold).toBe(
+      Math.round((5 - 1) * DEV_FLOOR_START.goldPerFloor * 0.5),
+    );
+    expect(devPlayerForFloor(5, 'hell').scrolls).toBe(1);
   });
 
   it('never exceeds the shield cap on the deepest floor', () => {
@@ -103,5 +119,11 @@ describe('createDevRun', () => {
     expect(state.floor).toBe(1);
     expect(state.runSeed).toBe(123);
     expect(state.player).toEqual({ ...PLAYER_START });
+  });
+
+  it('uses the requested difficulty and falls back to the supplied one', () => {
+    expect(createDevRun({ seed: 1, difficulty: 'hard' }, 99).difficulty).toBe('hard');
+    expect(createDevRun({ seed: 1 }, 99, 'hell').difficulty).toBe('hell');
+    expect(createDevRun({ seed: 1, difficulty: 'easy' }, 99, 'hell').difficulty).toBe('easy');
   });
 });

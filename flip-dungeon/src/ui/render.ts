@@ -1,7 +1,7 @@
-import { MONSTERS } from '../config';
+import { DIFFICULTIES, MONSTERS, monsterPower } from '../config';
 import { monsterLegend, remainingPower } from '../game/board';
 import { xpForNextLevel } from '../game/progression';
-import type { GameState, Tile } from '../game/types';
+import type { Difficulty, GameState, Tile } from '../game/types';
 import { FLAG_SPRITE, ITEM_NAMES, MONSTER_SPRITES, spriteFor } from './sprites';
 
 const TILE_GAP = 4;
@@ -28,6 +28,7 @@ function describeTile(
   column: number,
   shownPower: number,
   assist: boolean,
+  difficulty: Difficulty,
 ): string {
   const content = tile.content;
 
@@ -35,7 +36,7 @@ function describeTile(
     if (tile.mark === null) return `Hidden tile, row ${row} column ${column}`;
     if (tile.mark === 'unknown') return 'Hidden tile, flagged';
     const definition = MONSTERS[tile.mark];
-    return `Hidden tile, marked as ${definition.name}, power ${definition.power}`;
+    return `Hidden tile, marked as ${definition.name}, power ${monsterPower(tile.mark, difficulty)}`;
   }
 
   const number = assist || shownPower > 0;
@@ -77,6 +78,7 @@ export class GameView {
   private readonly hintEl: HTMLElement;
   private readonly messageEl: HTMLElement;
   private readonly floorEl: HTMLElement;
+  private readonly difficultyEl: HTMLElement;
   private readonly seedEl: HTMLElement;
   private readonly hpEl: HTMLElement;
   private readonly maxHpEl: HTMLElement;
@@ -103,6 +105,7 @@ export class GameView {
         <header class="topbar">
           <div class="brand"><span aria-hidden="true">⚔️</span><span>Flip Dungeon</span></div>
           <div class="topbar-meta">
+            <span class="chip chip-difficulty" data-difficulty>Normal</span>
             <span class="chip">Floor <span data-floor>1</span></span>
             <span class="seed" title="Run seed">#<span data-seed></span></span>
           </div>
@@ -162,6 +165,7 @@ export class GameView {
     this.hintEl = root.querySelector<HTMLElement>('[data-hint]')!;
     this.messageEl = root.querySelector<HTMLElement>('[data-message]')!;
     this.floorEl = root.querySelector<HTMLElement>('[data-floor]')!;
+    this.difficultyEl = root.querySelector<HTMLElement>('[data-difficulty]')!;
     this.seedEl = root.querySelector<HTMLElement>('[data-seed]')!;
     this.hpEl = root.querySelector<HTMLElement>('[data-hp]')!;
     this.maxHpEl = root.querySelector<HTMLElement>('[data-max-hp]')!;
@@ -200,6 +204,8 @@ export class GameView {
 
   update(state: GameState, mode: GameViewMode): void {
     this.floorEl.textContent = String(state.floor);
+    this.difficultyEl.textContent = DIFFICULTIES[state.difficulty].name;
+    this.difficultyEl.title = `${DIFFICULTIES[state.difficulty].name} difficulty`;
     this.seedEl.textContent = state.runSeed.toString(36).toUpperCase();
 
     this.flagButton.classList.toggle('is-active', mode.flagMode);
@@ -379,7 +385,7 @@ export class GameView {
       }
 
       shownPower = assist
-        ? remainingPower(state.tiles, index, state.width, state.height)
+        ? remainingPower(state.tiles, index, state.width, state.height, state.difficulty)
         : tile.adjacentPower;
 
       const sprite = collected ? null : spriteFor(content);
@@ -387,7 +393,10 @@ export class GameView {
     }
 
     button.className = classes.join(' ');
-    button.setAttribute('aria-label', describeTile(tile, row, column, shownPower, assist));
+    button.setAttribute(
+      'aria-label',
+      describeTile(tile, row, column, shownPower, assist, state.difficulty),
+    );
   }
 
   /** Sizes tiles to the largest square that fits both dimensions, no scrolling. */

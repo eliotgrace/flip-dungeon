@@ -1,5 +1,8 @@
 export type MonsterId = 'rat' | 'bat' | 'skeleton' | 'goblin' | 'ghost' | 'ogre' | 'dragon';
 
+/** Difficulty presets; all modifiers live in config.ts. */
+export type Difficulty = 'easy' | 'normal' | 'hard' | 'hell';
+
 /** A player note on a hidden tile: “unknown” or a deduced monster type. */
 export type TileMark = 'unknown' | MonsterId;
 
@@ -43,6 +46,7 @@ export interface RunStats {
 
 export interface GameState {
   version: number;
+  difficulty: Difficulty;
   runSeed: number;
   floor: number;
   width: number;

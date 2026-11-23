@@ -31,7 +31,7 @@ describe('xpForNextLevel', () => {
 
 describe('grantXp', () => {
   it('levels up, carries XP over and heals a flat amount', () => {
-    const result = grantXp(player({ hp: 3, xp: 4 }), 3);
+    const result = grantXp(player({ hp: 3, xp: 4 }), 3, 'normal');
 
     expect(result.player.level).toBe(2);
     expect(result.player.xp).toBe(2);
@@ -42,7 +42,7 @@ describe('grantXp', () => {
 
   it('handles several level-ups from one award', () => {
     // Level 1 -> 2 costs 5, level 2 -> 3 costs 10; 17 XP leaves 2 over.
-    const result = grantXp(player(), 17);
+    const result = grantXp(player(), 17, 'normal');
 
     expect(result.player.level).toBe(3);
     expect(result.player.xp).toBe(2);
@@ -52,7 +52,7 @@ describe('grantXp', () => {
   });
 
   it('does not heal without a level-up', () => {
-    const result = grantXp(player({ hp: 4, xp: 1 }), 2);
+    const result = grantXp(player({ hp: 4, xp: 1 }), 2, 'normal');
 
     expect(result.player.level).toBe(1);
     expect(result.player.xp).toBe(3);
@@ -62,11 +62,16 @@ describe('grantXp', () => {
   });
 
   it('levels up exactly on the threshold and heals a flat amount', () => {
-    const result = grantXp(player({ hp: 2, xp: 0 }), 5);
+    const result = grantXp(player({ hp: 2, xp: 0 }), 5, 'normal');
 
     expect(result.player.level).toBe(2);
     expect(result.player.xp).toBe(0);
     expect(result.player.hp).toBe(2 + LEVEL_UP_HEAL);
+  });
+
+  it('uses the difficulty level-up heal', () => {
+    expect(grantXp(player({ hp: 2, xp: 0 }), 5, 'hard').player.hp).toBe(6);
+    expect(grantXp(player({ hp: 2, xp: 0 }), 5, 'hell').player.hp).toBe(4);
   });
 });
 

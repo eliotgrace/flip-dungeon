@@ -1,7 +1,13 @@
-import { ITEM_RULES, MONSTERS, getFloorConfig, type LootItemId } from '../config';
+import {
+  ITEM_RULES,
+  getFloorConfigForDifficulty,
+  monsterPower,
+  scaleGold,
+  type LootItemId,
+} from '../config';
 import { computeAdjacentPower, getNeighbours, makeTile } from './board';
 import { mulberry32, randInt, seedForFloor, type Rng } from './rng';
-import type { Tile } from './types';
+import type { Difficulty, Tile } from './types';
 
 export interface GeneratedFloor {
   width: number;
@@ -28,8 +34,13 @@ function takeRandom(rng: Rng, pool: number[]): number {
  *
  * The returned tiles are all hidden; the caller reveals the start tile.
  */
-export function generateFloor(runSeed: number, floor: number, startIndex: number): GeneratedFloor {
-  const config = getFloorConfig(floor);
+export function generateFloor(
+  runSeed: number,
+  floor: number,
+  startIndex: number,
+  difficulty: Difficulty = 'normal',
+): GeneratedFloor {
+  const config = getFloorConfigForDifficulty(difficulty, floor);
   const width = config.cols;
   const height = config.rows;
   const tileCount = width * height;
@@ -64,7 +75,7 @@ export function generateFloor(runSeed: number, floor: number, startIndex: number
       tiles[index] = makeTile({
         kind: 'monster',
         monster: entry.id,
-        power: MONSTERS[entry.id].power,
+        power: monsterPower(entry.id, difficulty),
         alive: true,
       });
       taken.add(index);
@@ -87,7 +98,9 @@ export function generateFloor(runSeed: number, floor: number, startIndex: number
     for (let placed = 0; placed < count; placed += 1) {
       const index = takeRandom(rng, itemPool);
       const amount =
-        item === 'gold' ? randInt(rng, ITEM_RULES.goldMin, ITEM_RULES.goldMax) : undefined;
+        item === 'gold'
+          ? scaleGold(randInt(rng, ITEM_RULES.goldMin, ITEM_RULES.goldMax), difficulty)
+          : undefined;
       tiles[index] = makeTile({ kind: 'item', item, amount, collected: false });
     }
   }

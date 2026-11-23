@@ -1,7 +1,7 @@
-import type { ItemId, MonsterId, Player } from './game/types';
+import type { Difficulty, ItemId, MonsterId, Player } from './game/types';
 
 /** Bump when the persisted shape changes; older saves are discarded. */
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 export const PLAYER_START: Readonly<Player> = {
   hp: 10,
@@ -12,6 +12,127 @@ export const PLAYER_START: Readonly<Player> = {
   gold: 0,
   scrolls: 1,
 };
+
+export type ShopSchedule = 'all' | readonly number[];
+export type PotionModifier = 'base' | 'minus-one' | 'half';
+export type BoardScrollModifier = 'base' | 'none';
+export type ExtraMonsterModifier = 'none' | 'weakest-early' | 'percent-15' | 'percent-25';
+
+export interface DifficultyPreset {
+  id: Difficulty;
+  name: string;
+  description: string;
+  shopFloors: ShopSchedule;
+  goldMultiplier: number;
+  shopPriceMultiplier: number;
+  potionModifier: PotionModifier;
+  scrollCap: number;
+  boardScrolls: BoardScrollModifier;
+  extraMonsters: ExtraMonsterModifier;
+  levelUpHeal: number;
+  startingHp: number;
+  dragonPower: number;
+}
+
+/** Difficulty presets, applied as modifiers on top of the base floor table (§4.4). */
+export const DIFFICULTIES: Record<Difficulty, DifficultyPreset> = {
+  easy: {
+    id: 'easy',
+    name: 'Easy',
+    description: 'Shops after every floor, full gold and a gentler Dragon.',
+    shopFloors: 'all',
+    goldMultiplier: 1,
+    shopPriceMultiplier: 1,
+    potionModifier: 'base',
+    scrollCap: 3,
+    boardScrolls: 'base',
+    extraMonsters: 'none',
+    levelUpHeal: 4,
+    startingHp: 10,
+    dragonPower: 12,
+  },
+  normal: {
+    id: 'normal',
+    name: 'Normal',
+    description: 'Less gold, pricier shops, extra early monsters and a stronger Dragon.',
+    shopFloors: 'all',
+    goldMultiplier: 0.75,
+    shopPriceMultiplier: 1.25,
+    potionModifier: 'base',
+    scrollCap: 3,
+    boardScrolls: 'base',
+    extraMonsters: 'weakest-early',
+    levelUpHeal: 4,
+    startingHp: 10,
+    dragonPower: 15,
+  },
+  hard: {
+    id: 'hard',
+    name: 'Hard',
+    description: 'Few shops, scarce gold, fewer potions and a low starting HP.',
+    shopFloors: [3, 6, 9],
+    goldMultiplier: 0.45,
+    shopPriceMultiplier: 1.4,
+    potionModifier: 'half',
+    scrollCap: 2,
+    boardScrolls: 'base',
+    extraMonsters: 'percent-15',
+    levelUpHeal: 4,
+    startingHp: 8,
+    dragonPower: 15,
+  },
+  hell: {
+    id: 'hell',
+    name: 'Hell',
+    description: 'Late, expensive shops, half gold and a 25-power Dragon.',
+    shopFloors: [5, 8, 9],
+    goldMultiplier: 0.5,
+    shopPriceMultiplier: 1.45,
+    potionModifier: 'base',
+    scrollCap: 1,
+    boardScrolls: 'none',
+    extraMonsters: 'percent-25',
+    levelUpHeal: 2,
+    startingHp: 8,
+    dragonPower: 25,
+  },
+};
+
+export const DIFFICULTY_ORDER: readonly Difficulty[] = ['easy', 'normal', 'hard', 'hell'];
+
+export function difficultyPreset(difficulty: Difficulty): DifficultyPreset {
+  return DIFFICULTIES[difficulty];
+}
+
+export function startingPlayer(difficulty: Difficulty): Player {
+  const hp = DIFFICULTIES[difficulty].startingHp;
+  return { ...PLAYER_START, hp, maxHp: hp };
+}
+
+export function levelUpHeal(difficulty: Difficulty): number {
+  return DIFFICULTIES[difficulty].levelUpHeal;
+}
+
+export function monsterPower(monster: MonsterId, difficulty: Difficulty): number {
+  return monster === 'dragon' ? DIFFICULTIES[difficulty].dragonPower : MONSTERS[monster].power;
+}
+
+export function scrollCarryCap(difficulty: Difficulty): number {
+  return DIFFICULTIES[difficulty].scrollCap;
+}
+
+export function scaleGold(amount: number, difficulty: Difficulty): number {
+  return Math.round(amount * DIFFICULTIES[difficulty].goldMultiplier);
+}
+
+export function scaledShopPrice(basePrice: number, difficulty: Difficulty): number {
+  return Math.max(1, Math.round(basePrice * DIFFICULTIES[difficulty].shopPriceMultiplier));
+}
+
+export function nextDifficulty(difficulty: Difficulty): Difficulty | null {
+  const index = DIFFICULTY_ORDER.indexOf(difficulty);
+  return index >= 0 && index < DIFFICULTY_ORDER.length - 1 ? DIFFICULTY_ORDER[index + 1]! : null;
+}
 
 export interface MonsterDefinition {
   name: string;
@@ -230,4 +351,69 @@ export function getFloorConfig(floor: number): FloorConfig {
     throw new Error(`No floor config for floor ${floor} (valid: 1-${FLOORS.length}).`);
   }
   return config;
+}
+
+/** Whether the between-floor shop opens after `floor` on this difficulty. */
+export function hasShopAfter(difficulty: Difficulty, floor: number): boolean {
+  if (floor < 1 || floor >= FINAL_FLOOR) return false;
+  const schedule = DIFFICULTIES[difficulty].shopFloors;
+  return schedule === 'all' || schedule.includes(floor);
+}
+
+function extraMonsterCounts(
+  monsters: FloorConfig['monsters'],
+  difficulty: Difficulty,
+  floor: number,
+): FloorConfig['monsters'] {
+  const adjusted = monsters.map((entry) => ({ ...entry }));
+  const modifier = DIFFICULTIES[difficulty].extraMonsters;
+  if (modifier === 'none' || adjusted.length === 0) return adjusted;
+
+  if (modifier === 'weakest-early') {
+    if (floor > 3) return adjusted;
+    let weakest = 0;
+    for (let index = 1; index < adjusted.length; index += 1) {
+      if (MONSTERS[adjusted[index]!.id].power < MONSTERS[adjusted[weakest]!.id].power) {
+        weakest = index;
+      }
+    }
+    adjusted[weakest]!.count += 1;
+    return adjusted;
+  }
+
+  const total = adjusted.reduce((sum, entry) => sum + entry.count, 0);
+  const share = modifier === 'percent-15' ? 0.15 : 0.25;
+  const extra = Math.round(total * share);
+  // The Dragon is a single boss, never part of the percentage spread.
+  const candidates = adjusted.filter((entry) => entry.id !== 'dragon');
+  if (candidates.length === 0) return adjusted;
+  for (let index = 0; index < extra; index += 1) {
+    candidates[index % candidates.length]!.count += 1;
+  }
+  return adjusted;
+}
+
+function adjustedPotionCount(base: number, difficulty: Difficulty): number {
+  const modifier = DIFFICULTIES[difficulty].potionModifier;
+  if (modifier === 'minus-one') return Math.max(1, base - 1);
+  if (modifier === 'half') return Math.max(0, Math.floor(base / 2));
+  return base;
+}
+
+/**
+ * The base hand-designed floor with the selected difficulty's modifiers applied:
+ * extra monsters, extra/missing potions, and the board scroll rule. It does not
+ * alter board dimensions; Dragon power is handled by `monsterPower`.
+ */
+export function getFloorConfigForDifficulty(difficulty: Difficulty, floor: number): FloorConfig {
+  const base = getFloorConfig(floor);
+  return {
+    ...base,
+    monsters: extraMonsterCounts(base.monsters, difficulty, floor),
+    items: {
+      ...base.items,
+      potion: adjustedPotionCount(base.items.potion, difficulty),
+      scroll: DIFFICULTIES[difficulty].boardScrolls === 'none' ? 0 : base.items.scroll,
+    },
+  };
 }

@@ -12,13 +12,16 @@ import {
   loadRun,
   mergeBest,
   readBestResult,
+  readUnlocks,
   recordRun,
   saveRun,
   setAssistEnabled,
+  unlockAllDifficulties,
 } from '../src/storage';
 
 const RUN_KEY = 'flipdungeon.run';
 const BEST_KEY = 'flipdungeon.best';
+const UNLOCKS_KEY = 'flipdungeon.unlocks';
 const SETTINGS_KEY = 'flipdungeon.settings';
 
 function fakeStorage(): Storage {
@@ -50,7 +53,7 @@ function hiddenIndex(state: GameState): number {
 }
 
 function shopState(): GameState {
-  let state = reveal(createRun(77), 20).state;
+  let state = reveal(createRun(77, 1, 'easy'), 20).state;
   const stairs = state.tiles.findIndex((tile) => tile.content.kind === 'stairs');
   state = reveal(state, stairs).state;
   state = descend(state).state;
@@ -58,8 +61,13 @@ function shopState(): GameState {
   return buy(state, 'potion').state;
 }
 
-function stateAt(floor: number, level: number, gold: number): GameState {
-  const state = createRun(1);
+function stateAt(
+  floor: number,
+  level: number,
+  gold: number,
+  difficulty: GameState['difficulty'] = 'normal',
+): GameState {
+  const state = createRun(1, 1, difficulty);
   return {
     ...state,
     floor,
@@ -86,6 +94,7 @@ describe('run saves', () => {
     const loaded = loadRun();
 
     expect(loaded).toEqual(state);
+    expect(loaded?.difficulty).toBe('easy');
     expect(loaded?.status).toBe('shop');
     expect(loaded?.shopBought).toEqual(['potion']);
     expect(loaded?.stats.goldSpent).toBe(3);
@@ -153,6 +162,8 @@ describe('bad saves', () => {
       content: { kind: 'monster', monster: 'dragon', power: -1, alive: true },
     };
     expect(isGameState(badContent)).toBe(false);
+
+    expect(isGameState({ ...state, difficulty: 'nightmare' })).toBe(false);
   });
 
   it('returns null for missing or empty input', () => {
@@ -180,8 +191,8 @@ describe('bad saves', () => {
 });
 
 describe('best results', () => {
-  it('starts empty and records runs/wins and a coherent best run', () => {
-    expect(readBestResult()).toEqual({ floor: 0, level: 0, gold: 0, runs: 0, wins: 0 });
+  it('starts empty and records runs/wins and a coherent best run per difficulty', () => {
+    expect(readBestResult('normal')).toEqual({ floor: 0, level: 0, gold: 0, runs: 0, wins: 0 });
 
     const first = recordRun(stateAt(3, 2, 10), false);
     expect(first).toEqual({ floor: 3, level: 2, gold: 10, runs: 1, wins: 0 });
@@ -191,7 +202,17 @@ describe('best results', () => {
 
     const win = recordRun(stateAt(5, 4, 2), true);
     expect(win).toEqual({ floor: 5, level: 4, gold: 2, runs: 3, wins: 1 });
-    expect(readBestResult()).toEqual(win);
+    expect(readBestResult('normal')).toEqual(win);
+    expect(readBestResult('easy')).toEqual({ floor: 0, level: 0, gold: 0, runs: 0, wins: 0 });
+  });
+
+  it('keeps the bookmarks separate per difficulty', () => {
+    recordRun(stateAt(2, 2, 5, 'easy'), false);
+    recordRun(stateAt(7, 6, 4, 'hard'), true);
+
+    expect(readBestResult('easy')).toEqual({ floor: 2, level: 2, gold: 5, runs: 1, wins: 0 });
+    expect(readBestResult('hard')).toEqual({ floor: 7, level: 6, gold: 4, runs: 1, wins: 1 });
+    expect(readBestResult('normal').runs).toBe(0);
   });
 
   it('keeps floor/level/gold from the same run, never mixed', () => {
@@ -203,10 +224,70 @@ describe('best results', () => {
 
   it('falls back to defaults for corrupt best data', () => {
     localStorage.setItem(BEST_KEY, '{oops');
-    expect(readBestResult()).toEqual({ floor: 0, level: 0, gold: 0, runs: 0, wins: 0 });
+    expect(readBestResult('normal')).toEqual({
+      floor: 0,
+      level: 0,
+      gold: 0,
+      runs: 0,
+      wins: 0,
+    });
 
-    localStorage.setItem(BEST_KEY, JSON.stringify({ version: 1, runs: 2, wins: 5 }));
-    expect(readBestResult()).toEqual({ floor: 0, level: 0, gold: 0, runs: 0, wins: 0 });
+    localStorage.setItem(BEST_KEY, JSON.stringify({ version: 2, runs: 2, wins: 5 }));
+    expect(readBestResult('normal')).toEqual({
+      floor: 0,
+      level: 0,
+      gold: 0,
+      runs: 0,
+      wins: 0,
+    });
+  });
+
+  it('migrates the old single M4 best into Normal', () => {
+    localStorage.setItem(
+      BEST_KEY,
+      JSON.stringify({ version: 1, floor: 9, level: 8, gold: 30, runs: 4, wins: 1 }),
+    );
+
+    expect(readBestResult('normal')).toEqual({
+      floor: 9,
+      level: 8,
+      gold: 30,
+      runs: 4,
+      wins: 1,
+    });
+    expect(readBestResult('hard').runs).toBe(0);
+  });
+});
+
+describe('difficulty unlocks', () => {
+  it('starts with Easy and Normal unlocked', () => {
+    expect(readUnlocks()).toEqual(['easy', 'normal']);
+  });
+
+  it('unlocks Hard after winning Normal, and Hell after winning Hard', () => {
+    recordRun(stateAt(10, 7, 10, 'normal'), true);
+    expect(readUnlocks()).toEqual(['easy', 'normal', 'hard']);
+
+    recordRun(stateAt(10, 7, 10, 'hard'), true);
+    expect(readUnlocks()).toEqual(['easy', 'normal', 'hard', 'hell']);
+  });
+
+  it('does not unlock from a loss', () => {
+    recordRun(stateAt(10, 7, 10, 'hard'), false);
+    expect(readUnlocks()).toEqual(['easy', 'normal']);
+  });
+
+  it('persists and can be unlocked wholesale for dev', () => {
+    localStorage.setItem(UNLOCKS_KEY, JSON.stringify({ version: 1, unlocked: ['hard'] }));
+    expect(readUnlocks()).toEqual(['easy', 'normal', 'hard']);
+
+    unlockAllDifficulties();
+    expect(readUnlocks()).toEqual(['easy', 'normal', 'hard', 'hell']);
+  });
+
+  it('falls back to easy/normal for corrupt unlock data', () => {
+    localStorage.setItem(UNLOCKS_KEY, '{oops');
+    expect(readUnlocks()).toEqual(['easy', 'normal']);
   });
 });
 

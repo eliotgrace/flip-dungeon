@@ -1,5 +1,13 @@
-import { ITEM_RULES, LEVEL_UP_HEAL, LEVEL_UP_MAX_HP, SHOP, XP_PER_LEVEL } from '../config';
-import type { GameState, Player, RunStats, ShopOfferId, Tile } from './types';
+import {
+  ITEM_RULES,
+  LEVEL_UP_MAX_HP,
+  SHOP,
+  XP_PER_LEVEL,
+  levelUpHeal,
+  scaledShopPrice,
+  scrollCarryCap,
+} from '../config';
+import type { Difficulty, GameState, Player, RunStats, ShopOfferId, Tile } from './types';
 
 /** XP required to go from `level` to `level + 1` (§2.7). */
 export function xpForNextLevel(level: number): number {
@@ -27,13 +35,14 @@ export interface XpResult {
 
 /**
  * Adds XP, carrying the remainder over and levelling up as often as the total
- * allows. Each level grants +2 max HP and heals 5 HP (§2.7).
+ * allows. Each level grants +2 max HP and heals the difficulty's level-up heal.
  */
-export function grantXp(player: Player, amount: number): XpResult {
+export function grantXp(player: Player, amount: number, difficulty: Difficulty): XpResult {
   let xp = player.xp + amount;
   let level = player.level;
   let maxHp = player.maxHp;
   const levels: number[] = [];
+  const heal = levelUpHeal(difficulty);
 
   while (xp >= xpForNextLevel(level)) {
     xp -= xpForNextLevel(level);
@@ -48,8 +57,7 @@ export function grantXp(player: Player, amount: number): XpResult {
       xp,
       level,
       maxHp,
-      hp:
-        levels.length > 0 ? Math.min(maxHp, player.hp + levels.length * LEVEL_UP_HEAL) : player.hp,
+      hp: levels.length > 0 ? Math.min(maxHp, player.hp + levels.length * heal) : player.hp,
     },
     levels,
   };
@@ -67,7 +75,7 @@ export interface ShopOffer {
   price: number;
 }
 
-/** The between-floor shop, in display order (§2.8). */
+/** The between-floor shop, in display order (§2.8). Prices are base prices. */
 export const SHOP_OFFERS: readonly ShopOffer[] = [
   {
     id: 'potion',
@@ -95,22 +103,29 @@ export const SHOP_OFFERS: readonly ShopOffer[] = [
   },
 ];
 
-export function shopOffer(id: ShopOfferId): ShopOffer | undefined {
-  return SHOP_OFFERS.find((offer) => offer.id === id);
+/** Shop offers with the selected difficulty's price multiplier applied. */
+export function shopOffersFor(difficulty: Difficulty): ShopOffer[] {
+  return SHOP_OFFERS.map((offer) => ({
+    ...offer,
+    price: scaledShopPrice(offer.price, difficulty),
+  }));
+}
+
+export function shopOffer(id: ShopOfferId, difficulty: Difficulty): ShopOffer | undefined {
+  return shopOffersFor(difficulty).find((offer) => offer.id === id);
 }
 
 /** Why an offer cannot be bought right now, or null when it can. */
-export type ShopBlockReason = 'bought' | 'gold' | 'full-hp' | 'shield-full';
+export type ShopBlockReason = 'bought' | 'gold' | 'full-hp' | 'shield-full' | 'scroll-cap';
 
-export function shopOfferBlockReason(
-  player: Player,
-  bought: readonly ShopOfferId[],
-  offer: ShopOffer,
-): ShopBlockReason | null {
-  if (bought.includes(offer.id)) return 'bought';
-  if (player.gold < offer.price) return 'gold';
-  if (offer.id === 'potion' && player.hp >= player.maxHp) return 'full-hp';
-  if (offer.id === 'shield' && player.shield >= ITEM_RULES.shieldMax) return 'shield-full';
+export function shopOfferBlockReason(state: GameState, offer: ShopOffer): ShopBlockReason | null {
+  if (state.shopBought.includes(offer.id)) return 'bought';
+  if (state.player.gold < offer.price) return 'gold';
+  if (offer.id === 'potion' && state.player.hp >= state.player.maxHp) return 'full-hp';
+  if (offer.id === 'shield' && state.player.shield >= ITEM_RULES.shieldMax) return 'shield-full';
+  if (offer.id === 'scroll' && state.player.scrolls >= scrollCarryCap(state.difficulty)) {
+    return 'scroll-cap';
+  }
   return null;
 }
 
