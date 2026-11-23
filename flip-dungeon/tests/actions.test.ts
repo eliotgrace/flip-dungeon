@@ -78,6 +78,7 @@ function customState(
     stats,
     floorStartStats: { ...stats },
     shopBought: [],
+    resultRecorded: false,
   };
 }
 
@@ -107,6 +108,7 @@ describe('createRun', () => {
     });
     expect(state.floorStartStats).toEqual(state.stats);
     expect(state.shopBought).toEqual([]);
+    expect(state.resultRecorded).toBe(false);
   });
 });
 

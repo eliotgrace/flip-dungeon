@@ -711,9 +711,14 @@ body {
   line-height: 1.45;
 }
 
-.title-start {
-  min-height: 48px;
+.title-actions {
+  display: grid;
+  gap: 8px;
   margin-top: 4px;
+}
+
+.title-actions .btn {
+  min-height: 48px;
   font-size: 15px;
 }
 
@@ -721,6 +726,13 @@ body {
   margin: 0;
   color: var(--muted);
   font-size: 11.5px;
+}
+
+.title-record {
+  margin: -4px 0 0;
+  color: var(--muted);
+  font-size: 10.5px;
+  opacity: 0.75;
 }
 
 .howto {

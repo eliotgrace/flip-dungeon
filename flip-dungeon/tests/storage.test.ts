@@ -1,0 +1,231 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SAVE_VERSION } from '../src/config';
+import { buy, createRun, descend, reveal, setMark } from '../src/game/actions';
+import type { GameState } from '../src/game/types';
+import {
+  clearRun,
+  decodeRun,
+  dismissHint,
+  isAssistEnabled,
+  isGameState,
+  isHintDismissed,
+  loadRun,
+  mergeBest,
+  readBestResult,
+  recordRun,
+  saveRun,
+  setAssistEnabled,
+} from '../src/storage';
+
+const RUN_KEY = 'flipdungeon.run';
+const BEST_KEY = 'flipdungeon.best';
+const SETTINGS_KEY = 'flipdungeon.settings';
+
+function fakeStorage(): Storage {
+  const data = new Map<string, string>();
+  return {
+    get length() {
+      return data.size;
+    },
+    clear: () => data.clear(),
+    getItem: (key) => data.get(key) ?? null,
+    key: (index) => [...data.keys()][index] ?? null,
+    removeItem: (key) => data.delete(key),
+    setItem: (key, value) => data.set(key, String(value)),
+  };
+}
+
+beforeEach(() => {
+  vi.stubGlobal('localStorage', fakeStorage());
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function hiddenIndex(state: GameState): number {
+  const index = state.tiles.findIndex((tile) => !tile.revealed);
+  if (index < 0) throw new Error('No hidden tile');
+  return index;
+}
+
+function shopState(): GameState {
+  let state = reveal(createRun(77), 20).state;
+  const stairs = state.tiles.findIndex((tile) => tile.content.kind === 'stairs');
+  state = reveal(state, stairs).state;
+  state = descend(state).state;
+  state = { ...state, player: { ...state.player, gold: 10, hp: 5 } };
+  return buy(state, 'potion').state;
+}
+
+function stateAt(floor: number, level: number, gold: number): GameState {
+  const state = createRun(1);
+  return {
+    ...state,
+    floor,
+    player: { ...state.player, level, gold },
+  };
+}
+
+describe('run saves', () => {
+  it('round-trips a generated floor with marks and stats', () => {
+    let state = reveal(createRun(1234), 20).state;
+    const index = hiddenIndex(state);
+    state = setMark(state, index, 'bat').state;
+
+    saveRun(state);
+
+    expect(loadRun()).toEqual(state);
+    expect(loadRun()?.tiles[index]?.mark).toBe('bat');
+  });
+
+  it('round-trips a shop visit, including purchases and shop stock', () => {
+    const state = shopState();
+    saveRun(state);
+
+    const loaded = loadRun();
+
+    expect(loaded).toEqual(state);
+    expect(loaded?.status).toBe('shop');
+    expect(loaded?.shopBought).toEqual(['potion']);
+    expect(loaded?.stats.goldSpent).toBe(3);
+    expect(loaded?.floorStartStats).toEqual(state.floorStartStats);
+  });
+
+  it('persists the finished-run flag used to avoid counting a run twice', () => {
+    const state = { ...createRun(5), status: 'dead' as const, resultRecorded: true };
+    saveRun(state);
+
+    expect(loadRun()?.resultRecorded).toBe(true);
+  });
+
+  it('clears the saved run', () => {
+    saveRun(createRun(9));
+    clearRun();
+
+    expect(loadRun()).toBeNull();
+    expect(localStorage.getItem(RUN_KEY)).toBeNull();
+  });
+});
+
+describe('bad saves', () => {
+  it('ignores and removes corrupt JSON', () => {
+    localStorage.setItem(RUN_KEY, '{not json');
+
+    expect(loadRun()).toBeNull();
+    expect(localStorage.getItem(RUN_KEY)).toBeNull();
+  });
+
+  it('ignores and removes an old save version', () => {
+    const state = createRun(1);
+    localStorage.setItem(RUN_KEY, JSON.stringify({ version: SAVE_VERSION - 1, savedAt: 0, state }));
+
+    expect(loadRun()).toBeNull();
+    expect(localStorage.getItem(RUN_KEY)).toBeNull();
+  });
+
+  it('ignores and removes a structurally invalid state', () => {
+    const state = createRun(1);
+    const broken = {
+      ...state,
+      width: state.width + 1,
+    };
+    localStorage.setItem(
+      RUN_KEY,
+      JSON.stringify({ version: SAVE_VERSION, savedAt: 0, state: broken }),
+    );
+
+    expect(loadRun()).toBeNull();
+    expect(localStorage.getItem(RUN_KEY)).toBeNull();
+  });
+
+  it('validates tile marks and content types', () => {
+    const state = createRun(1);
+    expect(isGameState(state)).toBe(true);
+
+    const badMark = { ...state, tiles: state.tiles.map((tile) => ({ ...tile })) };
+    badMark.tiles[0] = { ...badMark.tiles[0]!, mark: 'unicorn' as never };
+    expect(isGameState(badMark)).toBe(false);
+
+    const badContent = { ...state, tiles: state.tiles.map((tile) => ({ ...tile })) };
+    badContent.tiles[0] = {
+      ...badContent.tiles[0]!,
+      content: { kind: 'monster', monster: 'dragon', power: -1, alive: true },
+    };
+    expect(isGameState(badContent)).toBe(false);
+  });
+
+  it('returns null for missing or empty input', () => {
+    expect(decodeRun(null)).toBeNull();
+    expect(decodeRun('')).toBeNull();
+  });
+
+  it('survives storage access throwing', () => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('blocked');
+      },
+      removeItem: () => {
+        throw new Error('blocked');
+      },
+    });
+
+    expect(() => saveRun(createRun(2))).not.toThrow();
+    expect(loadRun()).toBeNull();
+    expect(() => clearRun()).not.toThrow();
+  });
+});
+
+describe('best results', () => {
+  it('starts empty and records runs/wins and a coherent best run', () => {
+    expect(readBestResult()).toEqual({ floor: 0, level: 0, gold: 0, runs: 0, wins: 0 });
+
+    const first = recordRun(stateAt(3, 2, 10), false);
+    expect(first).toEqual({ floor: 3, level: 2, gold: 10, runs: 1, wins: 0 });
+
+    const lowerFloor = recordRun(stateAt(2, 9, 99), false);
+    expect(lowerFloor).toEqual({ floor: 3, level: 2, gold: 10, runs: 2, wins: 0 });
+
+    const win = recordRun(stateAt(5, 4, 2), true);
+    expect(win).toEqual({ floor: 5, level: 4, gold: 2, runs: 3, wins: 1 });
+    expect(readBestResult()).toEqual(win);
+  });
+
+  it('keeps floor/level/gold from the same run, never mixed', () => {
+    const previous = { floor: 3, level: 8, gold: 30, runs: 4, wins: 1 };
+    const next = mergeBest(previous, stateAt(4, 5, 7), false);
+
+    expect(next).toEqual({ floor: 4, level: 5, gold: 7, runs: 5, wins: 1 });
+  });
+
+  it('falls back to defaults for corrupt best data', () => {
+    localStorage.setItem(BEST_KEY, '{oops');
+    expect(readBestResult()).toEqual({ floor: 0, level: 0, gold: 0, runs: 0, wins: 0 });
+
+    localStorage.setItem(BEST_KEY, JSON.stringify({ version: 1, runs: 2, wins: 5 }));
+    expect(readBestResult()).toEqual({ floor: 0, level: 0, gold: 0, runs: 0, wins: 0 });
+  });
+});
+
+describe('settings', () => {
+  it('persists the assist and hint flags', () => {
+    expect(isAssistEnabled()).toBe(false);
+    expect(isHintDismissed()).toBe(false);
+
+    setAssistEnabled(true);
+    dismissHint();
+
+    expect(isAssistEnabled()).toBe(true);
+    expect(isHintDismissed()).toBe(true);
+  });
+
+  it('falls back to defaults for corrupt settings', () => {
+    localStorage.setItem(SETTINGS_KEY, 'not json');
+
+    expect(isAssistEnabled()).toBe(false);
+    expect(isHintDismissed()).toBe(false);
+  });
+});

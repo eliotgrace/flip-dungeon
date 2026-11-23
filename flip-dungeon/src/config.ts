@@ -1,7 +1,7 @@
 import type { ItemId, MonsterId, Player } from './game/types';
 
 /** Bump when the persisted shape changes; older saves are discarded. */
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 export const PLAYER_START: Readonly<Player> = {
   hp: 10,

@@ -163,7 +163,7 @@ Use a **seeded PRNG** (e.g. mulberry32) so runs are reproducible from a seed. St
 
 ## 5. Screens & UX
 
-1. **Title screen:** game name, "New Run", "Continue" (only if a saved run exists — M4), best result and a short "How to play". Until M4 persistence the best result is session-only. There is no Continue button in M3.
+1. **Title screen:** game name, "New Run", "Continue" (only when a valid saved run exists), best result and total runs/wins, and a short "How to play". Continue resumes mid-floor, mid-shop, or a finished run's end screen.
 2. **Game screen** (portrait-first layout):
    - **Top HUD:** ❤️ HP/Max (with a bar), 🛡️ shield, ⭐ level + XP bar, 💰 gold, floor number.
    - **Monster legend:** a compact row under the HUD listing every monster type on the floor — emoji, remaining count, power and marked count (`🐀×4 ·1 (2 marked) 🦇×2 ·2`). Hidden until the floor is generated; a fully defeated type stays listed, faded with a struck-through `×0`. A type is highlighted when more tiles are marked than monsters remain. On narrow screens the marked suffix compacts to `(2)` so the legend stays one line; the accessible label keeps the full "2 marked" wording.
@@ -290,6 +290,7 @@ interface GameState {
   stats: RunStats;
   floorStartStats: RunStats; // baseline for the floor summary
   shopBought: ShopOfferId[]; // current between-floor shop stock
+  resultRecorded: boolean;  // finished run already folded into best results
   causeOfDeath?: MonsterId;
 }
 
@@ -307,10 +308,11 @@ type GameEvent =
 ```
 
 ### 7.4 Persistence (`localStorage`)
-- `flipdungeon.run`: the current `GameState`, saved after **every** action so closing the tab never loses progress. Cleared on death/victory.
-- `flipdungeon.best`: best floor/level/gold, and total runs/wins.
-- `flipdungeon.settings`: sound on/off, reduced motion override, remaining-power assist.
+- `flipdungeon.run`: the current `GameState` in a versioned envelope, saved after **every state-changing action** (first tap, reveal, mark, scroll, descend, shop purchase, leave shop, new run, death/victory). This includes `status`, marks, `shopBought`, `floorStartStats`, `resultRecorded` and all stats. On load it is structurally validated; corrupt, incomplete or old-version saves are removed gracefully, so the title simply omits Continue. A finished run's save is kept while its end screen is open (refresh still resumes it) and is cleared when the end screen is dismissed to the title or a new run starts.
+- `flipdungeon.best`: best floor/level/gold (highest floor, then level, then gold left) from one coherent run, plus total runs/wins, in its own versioned envelope. Recorded once per finished run via `resultRecorded`, so reloading an end screen never double-counts. Abandoned runs are not counted.
+- `flipdungeon.settings`: sound on/off, reduced motion override, remaining-power assist and first-play hint dismissal.
 - Wrap all storage access in try/catch (private browsing can throw). Include `version`, and discard incompatible saves gracefully.
+- On refresh the app opens the title; Continue restores the exact saved state (board, marks, shop, or end screen).
 - Note: saves are per device/browser. Cross-device sync is out of scope.
 
 ---
@@ -357,7 +359,9 @@ type GameEvent =
 - **Done when:** a complete run can be won or lost and you can start a new one from the title screen.
 
 ### Milestone 4: Persistence
-- Auto-save after every action, "Continue" on the title screen, best results, settings. Versioned saves with graceful fallback.
+- Auto-save after every state-changing action, "Continue" on the title screen, best results, settings. Versioned saves with graceful fallback.
+- **Implemented:** versioned run saves (board, marks, shop stock, status, stats), Continue restoring mid-floor/shop/end screens, persisted best result with runs/wins and once-per-run recording, and corrupt/old-save cleanup. `SAVE_VERSION` is 3.
+- **Tests:** run round-trips (marks and shop state), corrupt JSON/old version/structurally invalid saves are discarded, storage failures are non-fatal, best results merge coherently and ignore corrupt data, settings persist.
 - **Done when:** refreshing the page mid-floor (including mid-shop) resumes exactly where you were; a corrupted/old save doesn't crash the game.
 
 ### Milestone 5: Juice & polish
@@ -377,7 +381,8 @@ type GameEvent =
 - [ ] Android Chrome: same as above, plus haptic on marking.
 - [ ] Desktop Chrome/Firefox/Safari/Edge: left-click reveal, right-click mark picker (no context menu), number/F/0 shortcuts, window resizing re-fits the board.
 - [ ] Small screen (360×640) and large screen (1920×1080): board fits without scrolling and tiles are ≥44 px on mobile.
-- [ ] Refresh mid-run resumes correctly (from M4).
+- [ ] Refresh mid-run resumes correctly mid-floor, in the shop, and on Victory/Game Over via Continue.
+- [ ] Continue is hidden for corrupt or old-version saves and the game still starts normally.
 - [ ] Shop: each offer can be bought once, disabled offers explain why, gold/spend update immediately, and the summary + shop fit a 360×640 screen without scrolling.
 - [ ] Victory: the Dragon leaves a chest, opening it shows the Victory screen with run stats; title/settings/new-run/quit flows work.
 - [ ] Use Chrome DevTools device emulation during development, but always confirm on a **real phone** too (run `npm run dev -- --host` and open the LAN URL on the phone).

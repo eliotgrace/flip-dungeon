@@ -56,6 +56,8 @@ export interface GameState {
   floorStartStats: RunStats;
   /** Offers already bought in the current between-floor shop. */
   shopBought: ShopOfferId[];
+  /** True once a finished run has been written to best results. */
+  resultRecorded: boolean;
   causeOfDeath?: MonsterId;
 }
 

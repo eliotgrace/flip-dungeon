@@ -67,6 +67,7 @@ export function createFloorState(
     stats: { ...stats },
     floorStartStats: { ...stats },
     shopBought: [],
+    resultRecorded: false,
   };
 }
 

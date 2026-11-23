@@ -20,10 +20,15 @@ npm run format   # prettier
 
 - **Milestone 0 — Project setup:** done.
 - **Milestone 1 — The board:** done. Seeded floor generation, adjacency numbers, reveal,
-  cascade and flagging.
+  cascade and monster-value marks.
 - **Milestone 2 — Combat & progression:** done. Player HUD (HP, shield, level/XP, gold),
   combat and defeated tiles, item collection, scroll targeting, XP/levelling, stairs with
   descend confirmation, clear bonus, floors 1–10 and the Game Over screen.
+- **Milestone 3 — Shop & screens:** done. Between-floor shop, title screen, floor summary,
+  Dragon + chest victory, Victory screen, run stats and the ⚙️ settings menu.
+- **Milestone 4 — Persistence:** done. Versioned auto-save with Continue (board, marks,
+  shop state and finished runs), persisted best results and settings, with graceful fallback
+  for corrupt or old-version saves.
 
 Game logic lives in `src/game/` and is pure (no DOM, no `Math.random`, no timers). The UI
 in `src/ui/` renders state and turns pointer/touch/keyboard input into game actions.

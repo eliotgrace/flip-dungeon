@@ -7,6 +7,7 @@ import {
   type ShopBlockReason,
 } from '../game/progression';
 import type { GameState, RunStats, ShopOfferId } from '../game/types';
+import type { BestResult } from '../storage';
 import { ITEM_SPRITES } from './sprites';
 
 export interface ConfirmOptions {
@@ -141,15 +142,22 @@ export function showConfirm(options: ConfirmOptions): void {
 }
 
 export interface TitleOptions {
-  best: { floor: number; level: number } | null;
+  best: BestResult;
+  canContinue: boolean;
   onNewRun: () => void;
+  onContinue: () => void;
 }
 
-/** Title screen (§5.1). No Continue button until run persistence lands in M4. */
+/** Title screen (§5.1). Continue appears only when a valid saved run exists. */
 export function showTitle(root: HTMLElement, options: TitleOptions): void {
-  const best = options.best
-    ? `Best this session: Floor ${options.best.floor}, Level ${options.best.level}`
-    : 'Best this session: —';
+  const best =
+    options.best.runs === 0
+      ? 'Best: —'
+      : `Best: Floor ${options.best.floor}, Level ${options.best.level}, ${options.best.gold} gold`;
+  const record =
+    options.best.runs === 0
+      ? 'No completed runs yet'
+      : `${options.best.runs} ${options.best.runs === 1 ? 'run' : 'runs'} · ${options.best.wins} ${options.best.wins === 1 ? 'win' : 'wins'}`;
 
   root.innerHTML = `
     <div class="title-screen">
@@ -159,8 +167,16 @@ export function showTitle(root: HTMLElement, options: TitleOptions): void {
         <p class="title-tagline">
           Flip tiles, read the numbers, fight what you must, and reach floor 10 to slay the Dragon.
         </p>
-        <button type="button" class="btn btn-primary title-start" data-new-run>New Run</button>
+        <div class="title-actions">
+          ${
+            options.canContinue
+              ? '<button type="button" class="btn btn-primary" data-continue>Continue</button>'
+              : ''
+          }
+          <button type="button" class="btn${options.canContinue ? '' : ' btn-primary'}" data-new-run>New Run</button>
+        </div>
         <p class="title-best">${best}</p>
+        <p class="title-record">${record}</p>
         <section class="howto" aria-labelledby="howto-title">
           <h2 id="howto-title">How to play</h2>
           <ol>
@@ -173,10 +189,17 @@ export function showTitle(root: HTMLElement, options: TitleOptions): void {
     </div>
   `;
 
+  root.querySelector<HTMLButtonElement>('[data-continue]')?.addEventListener('click', () => {
+    options.onContinue();
+  });
   root.querySelector<HTMLButtonElement>('[data-new-run]')?.addEventListener('click', () => {
     options.onNewRun();
   });
-  root.querySelector<HTMLButtonElement>('[data-new-run]')?.focus();
+
+  (
+    root.querySelector<HTMLButtonElement>('[data-continue]') ??
+    root.querySelector<HTMLButtonElement>('[data-new-run]')
+  )?.focus();
 }
 
 const SHOP_ICONS: Record<ShopOfferId, string> = {

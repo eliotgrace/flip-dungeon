@@ -4,7 +4,18 @@ import { createDevRun, readDevOptions } from './dev';
 import { buy, createRun, descend, leaveShop, reveal, setMark, useScroll } from './game/actions';
 import { isFloorCleared } from './game/progression';
 import type { GameEvent, GameState, TileMark } from './game/types';
-import { dismissHint, isAssistEnabled, isHintDismissed, setAssistEnabled } from './storage';
+import {
+  clearRun,
+  dismissHint,
+  isAssistEnabled,
+  isHintDismissed,
+  loadRun,
+  readBestResult,
+  recordRun,
+  saveRun,
+  setAssistEnabled,
+  type BestResult,
+} from './storage';
 import { attachBoardInput } from './ui/input';
 import { openMarkPicker, type MarkPickerMonster } from './ui/markPicker';
 import { GameView } from './ui/render';
@@ -115,13 +126,15 @@ class Game {
   private runEnded = false;
   private view: GameView | null = null;
   private detachInput: (() => void) | null = null;
-  private best: { floor: number; level: number } | null = null;
+  private best: BestResult;
+  private savedRun: GameState | null = null;
   private readonly root: HTMLElement;
 
   constructor(root: HTMLElement) {
     this.root = root;
     this.assist = isAssistEnabled();
     this.hintShown = !isHintDismissed();
+    this.best = readBestResult();
     this.showTitleScreen();
   }
 
@@ -135,9 +148,13 @@ class Game {
 
   private showTitleScreen(): void {
     this.teardownGame();
+    this.best = readBestResult();
+    this.savedRun = loadRun();
     showTitle(this.root, {
       best: this.best,
-      onNewRun: () => this.startRun(),
+      canContinue: this.savedRun !== null,
+      onNewRun: () => this.promptNewRun(),
+      onContinue: () => this.continueRun(),
     });
   }
 
@@ -146,9 +163,44 @@ class Game {
     this.flagMode = false;
     this.scrollMode = false;
     this.runEnded = false;
+    this.savedRun = null;
+    saveRun(this.state);
     this.buildGame();
     this.view?.setHintVisible(this.hintShown);
     this.view?.setMessage('Tap any tile to enter the dungeon.');
+  }
+
+  private continueRun(): void {
+    const state = this.savedRun ?? loadRun();
+    if (!state) {
+      this.showTitleScreen();
+      return;
+    }
+
+    this.savedRun = null;
+    this.state = state;
+    this.flagMode = false;
+    this.scrollMode = false;
+    this.runEnded = false;
+    this.buildGame();
+
+    if (state.status === 'shop') {
+      this.view?.setHintVisible(false);
+      this.view?.setMessage(`Floor ${state.floor} complete.`);
+      this.openShop();
+      return;
+    }
+
+    if (state.status === 'dead' || state.status === 'won') {
+      this.view?.setHintVisible(false);
+      this.checkRunEnd();
+      return;
+    }
+
+    this.view?.setHintVisible(this.hintShown);
+    this.view?.setMessage(
+      state.status === 'awaitingFirstTap' ? 'Tap any tile to enter the dungeon.' : 'Run resumed.',
+    );
   }
 
   private buildGame(): void {
@@ -228,6 +280,7 @@ class Game {
     }
 
     this.state = result.state;
+    saveRun(this.state);
     this.render();
     this.hideHint();
     this.view?.setMessage(describeResult(before, this.state, result.events));
@@ -299,6 +352,7 @@ class Game {
     }
 
     this.state = result.state;
+    saveRun(this.state);
     this.render();
 
     if (mark === null) {
@@ -384,6 +438,7 @@ class Game {
 
     this.state = result.state;
     this.scrollMode = false;
+    saveRun(this.state);
     this.render();
 
     const revealed = result.events.find((event) => event.type === 'revealed');
@@ -416,6 +471,7 @@ class Game {
     this.state = result.state;
     this.flagMode = false;
     this.scrollMode = false;
+    saveRun(this.state);
     this.render();
     this.openShop();
   }
@@ -424,8 +480,10 @@ class Game {
     showShop({
       state: this.state,
       onBuy: (offerId) => {
-        const result = buy(this.state, offerId);
+        const before = this.state;
+        const result = buy(before, offerId);
         this.state = result.state;
+        if (this.state !== before) saveRun(this.state);
         return this.state;
       },
       onContinue: () => this.finishShop(),
@@ -440,15 +498,22 @@ class Game {
     this.state = result.state;
     this.flagMode = false;
     this.scrollMode = false;
+    saveRun(this.state);
     this.render();
     this.view?.setHintVisible(this.hintShown);
     this.view?.setMessage(`Floor ${this.state.floor}. Tap a tile to begin.`);
   }
 
   private promptNewRun(): void {
+    const hasSave = this.view !== null || this.savedRun !== null;
+    if (!hasSave) {
+      this.startRun();
+      return;
+    }
+
     showConfirm({
       title: 'Start a new run?',
-      body: 'Your current run will be lost.',
+      body: 'Your saved run will be lost.',
       confirmLabel: 'New run',
       cancelLabel: 'Keep playing',
       onConfirm: () => this.startRun(),
@@ -458,10 +523,13 @@ class Game {
   private promptQuitToTitle(): void {
     showConfirm({
       title: 'Quit to the title screen?',
-      body: 'Your current run will be lost.',
+      body: 'Your progress is saved. You can Continue from the title.',
       confirmLabel: 'Quit',
       cancelLabel: 'Keep playing',
-      onConfirm: () => this.showTitleScreen(),
+      onConfirm: () => {
+        saveRun(this.state);
+        this.showTitleScreen();
+      },
     });
   }
 
@@ -470,26 +538,27 @@ class Game {
     if (this.state.status !== 'dead' && this.state.status !== 'won') return;
 
     this.runEnded = true;
-    this.recordBest();
+
+    if (!this.state.resultRecorded) {
+      recordRun(this.state, this.state.status === 'won');
+      this.state = { ...this.state, resultRecorded: true };
+      saveRun(this.state);
+    }
+    this.best = readBestResult();
 
     const options = {
       onRestart: () => this.startRun(),
-      onTitle: () => this.showTitleScreen(),
+      onTitle: () => this.finishRunToTitle(),
     };
     if (this.state.status === 'dead') showGameOver(this.state, options);
     else showVictory(this.state, options);
   }
 
-  private recordBest(): void {
-    const candidate = { floor: this.state.floor, level: this.state.player.level };
-    const best = this.best;
-    if (
-      !best ||
-      candidate.floor > best.floor ||
-      (candidate.floor === best.floor && candidate.level > best.level)
-    ) {
-      this.best = candidate;
-    }
+  /** A finished run's end screen has been dismissed; drop its Continue save. */
+  private finishRunToTitle(): void {
+    clearRun();
+    this.savedRun = null;
+    this.showTitleScreen();
   }
 }
 
