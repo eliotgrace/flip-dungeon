@@ -97,6 +97,7 @@ export function attachBoardInput(board: HTMLElement, handlers: BoardInputHandler
   };
 
   const onPointerUp = (event: PointerEvent): void => {
+    if (event.button !== 0) return;
     if (!press || event.pointerId !== press.pointerId) return;
 
     const finished = press;

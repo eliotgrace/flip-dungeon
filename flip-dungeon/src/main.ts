@@ -408,3 +408,13 @@ class Game {
 const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) throw new Error('Missing #app root element.');
 new Game(app);
+
+/**
+ * While the game screen is mounted there is no copyable text, and the mark
+ * picker/HUD live outside the board. Block the native context menu app-wide
+ * (document level) so a right-click on a tile opens only our picker. A future
+ * title/settings screen without `.game` keeps the normal browser menu.
+ */
+document.addEventListener('contextmenu', (event) => {
+  if (document.querySelector('.game')) event.preventDefault();
+});

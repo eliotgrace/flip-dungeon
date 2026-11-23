@@ -86,7 +86,8 @@ A simple screen with 3–4 offers and a "Continue" button.
 
 ### 2.10 Marking (flags with monster values)
 - A hidden tile can hold a **mark**: `null`, `'unknown'`, or a `MonsterId` present on the floor. Marked tiles behave like Minesweeper flags: taps are ignored, cascades skip them, and a Scroll of Sight reveals them and clears the mark. Marks are part of the run state and are saved with the run.
-- **Mark picker:** long-press (~400 ms, light haptic if available), right-click, or a tap in **Flag mode** opens a popover anchored to the tile. It offers 🚩 unknown, one button per monster type on the current floor (emoji + power, in legend order), and ✕ clear. Buttons are at least 44×44 px, the current mark is highlighted, and the popover is clamped fully on screen. It closes on an outside tap or Escape.
+- **Mark picker:** long-press (~400 ms, light haptic if available), right-click, or a tap in **Flag mode** opens a popover anchored to the tile. It offers 🚩 unknown, one button per monster type on the current floor (emoji + power, in legend order), and ✕ clear. Buttons are at least 44×44 px, the current mark is highlighted, and the popover is clamped fully on screen. It closes on an outside tap or Escape. The right-click that opens it never applies an option on release.
+- **Native context menu:** while the game screen is mounted, `contextmenu` is prevented at the document level so it cannot cover the picker, the HUD or the rest of the app. A title/settings screen (no `.game` root) keeps the normal browser menu for copyable text.
 - **Desktop shortcuts:** with a tile hovered or keyboard-focused, keys 1–9 set the monster with that power (if present on the floor), F sets unknown, and 0 or Backspace clears.
 - **Rendering:** a monster mark keeps the hidden-tile background, shows the monster emoji faded, its power as a large number in the mark colour, and a small 🚩 in the corner. An unknown mark looks like the old flag. ARIA labels read "Hidden tile, marked as Ghost, power 5" or "Hidden tile, flagged".
 - **Legend:** append `(n marked)` per type and highlight a type when more are marked than remain (a wrong-mark warning).
@@ -307,7 +308,7 @@ type GameEvent =
 - Respect safe areas: `padding: env(safe-area-inset-*)`.
 - Prevent unwanted gestures on the game screen: `touch-action: manipulation` (no double-tap zoom), `overscroll-behavior: none` (no pull-to-refresh), `user-select: none` and `-webkit-touch-callout: none` on tiles (no long-press callout/selection).
 - Use **Pointer Events** (`pointerdown`/`pointerup`) for unified mouse/touch input. A long-press must cancel if the pointer moves more than ~10 px, and must not also trigger a reveal.
-- Desktop: right-click opens the mark picker, `contextmenu` is prevented on the board only. Optional keyboard support: arrow keys move a focus cursor, Space/Enter reveals, number keys mark the hovered/focused tile with the matching power, F marks unknown, 0/Backspace clears, S uses a scroll.
+- Desktop: right-click opens the mark picker; `contextmenu` is prevented app-wide while a run is mounted (picker and HUD included), and only the left-button click applies an option. Optional keyboard support: arrow keys move a focus cursor, Space/Enter reveals, number keys mark the hovered/focused tile with the matching power, F marks unknown, 0/Backspace clears, S uses a scroll.
 - Desktop layout: centre the game in a max-width column (~520 px). It may grow tiles larger on big screens, up to a sensible cap.
 - Works in landscape on phones (the board may shrink, and the HUD can move to the side), but portrait is the primary layout.
 - Accessibility: tiles are buttons with `aria-label`s ("Hidden tile, row 2 column 3", "Defeated bat, 10 nearby power"). Colour is never the only signal.

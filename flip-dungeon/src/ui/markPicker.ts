@@ -49,7 +49,10 @@ export function openMarkPicker(options: MarkPickerOptions): void {
       button.setAttribute('aria-pressed', 'false');
     }
 
-    button.addEventListener('click', () => {
+    button.addEventListener('click', (event) => {
+      // A right-click release must never select an option; only left clicks
+      // (or keyboard activation, button 0) apply a mark.
+      if (event instanceof MouseEvent && event.button !== 0) return;
       close();
       options.onSelect(mark);
     });
