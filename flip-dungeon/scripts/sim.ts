@@ -82,6 +82,8 @@ interface BotRun {
   bossExchanges: number;
   gems: number;
   gold: number;
+  /** HP + shield immediately after the boss chest appears, as % max HP. */
+  bossMarginPct: number | null;
 }
 
 interface RunLoadout {
@@ -143,6 +145,18 @@ function observe(run: BotRun, state: GameState): void {
   current.fought = state.stats.monstersSlain - current.startSlain;
 }
 
+function recordBossMargin(run: BotRun, state: GameState): void {
+  if (run.bossMarginPct !== null) return;
+  const chest = state.tiles.some(
+    (tile) => tile.content.kind === 'item' && tile.content.item === 'chest',
+  );
+  if (!chest) return;
+  run.bossMarginPct =
+    state.player.maxHp > 0
+      ? ((state.player.hp + state.player.shield) / state.player.maxHp) * 100
+      : 0;
+}
+
 function closeTrace(run: BotRun, state: GameState): void {
   observe(run, state);
   const current = run.trace[run.trace.length - 1]!;
@@ -151,6 +165,16 @@ function closeTrace(run: BotRun, state: GameState): void {
   run.won = state.status === 'won';
   run.gems = gemBreakdown(state).total;
   run.gold = state.player.gold;
+
+  if (!run.won) {
+    run.bossMarginPct = 0;
+  } else if (run.bossMarginPct === null) {
+    // Safety net for a win whose chest was collected before the next loop tick.
+    run.bossMarginPct =
+      state.player.maxHp > 0
+        ? ((state.player.hp + state.player.shield) / state.player.maxHp) * 100
+        : 0;
+  }
 }
 
 /** The floor is finished; the shop that follows still belongs to its trace. */
@@ -472,12 +496,14 @@ function playBot(
     bossExchanges: 0,
     gems: 0,
     gold: 0,
+    bossMarginPct: null,
   };
   let actions = 0;
   const isOracle = shopRng === null;
 
   while (state.status !== 'dead' && state.status !== 'won' && actions < MAX_ACTIONS) {
     observe(run, state);
+    recordBossMargin(run, state);
 
     if (state.status === 'awaitingFirstTap') {
       state = reveal(state, Math.floor(rng() * state.tiles.length)).state;
@@ -629,6 +655,7 @@ interface Summary {
   gemsTotal: number;
   floorTotal: number;
   goldTotal: number;
+  bossMargins: number[];
 }
 
 function emptyFloors(): FloorAggregate[] {
@@ -652,6 +679,7 @@ function simulate(bot: Bot): Summary {
   let gemsTotal = 0;
   let floorTotal = 0;
   let goldTotal = 0;
+  const bossMargins: number[] = [];
 
   for (let runIndex = 0; runIndex < RUNS; runIndex += 1) {
     const run = bot(BASE_SEED + runIndex);
@@ -671,6 +699,7 @@ function simulate(bot: Bot): Summary {
     gemsTotal += run.gems;
     floorTotal += run.trace[run.trace.length - 1]!.floor;
     goldTotal += run.gold;
+    bossMargins.push(run.bossMarginPct ?? 0);
     if (run.bossSeen) {
       bossSamples += 1;
       bossLevelTotal += run.bossLevel;
@@ -691,6 +720,7 @@ function simulate(bot: Bot): Summary {
     gemsTotal,
     floorTotal,
     goldTotal,
+    bossMargins,
   };
 }
 
@@ -759,6 +789,17 @@ function runMode(difficulty: Difficulty, loadout: RunLoadout): ModeResult {
     lateLoss: lateLossPct(oracle),
     fought: overallFoughtPct(difficulty, oracle),
   };
+}
+
+interface OracleResult {
+  difficulty: Difficulty;
+  oracle: Summary;
+  winRate: number;
+}
+
+function runOracleMode(difficulty: Difficulty, loadout: RunLoadout): OracleResult {
+  const oracle = simulate((seed) => playOracle(seed, difficulty, loadout));
+  return { difficulty, oracle, winRate: oracle.wins / RUNS };
 }
 
 function loadout(
@@ -833,22 +874,33 @@ function printSummaryTable(results: ModeResult[]): void {
   }
 }
 
-function bestClassFor(classes: ClassRow[]): ClassId {
-  return [...classes].sort((a, b) => b.hard + b.hell - (a.hard + a.hell))[0]!.classId;
+interface ClassResult {
+  classId: ClassId;
+  results: OracleResult[];
+}
+
+function classScore(result: ClassResult): number {
+  const hard = result.results.find((entry) => entry.difficulty === 'hard')!;
+  const hell = result.results.find((entry) => entry.difficulty === 'hell')!;
+  return hard.winRate + hell.winRate;
+}
+
+function bestClassFor(classes: ClassResult[]): ClassId {
+  return [...classes].sort((a, b) => classScore(b) - classScore(a))[0]!.classId;
 }
 
 function printUnlockedComparison(
   baseline: ModeResult[],
-  unlocked: ModeResult[],
+  unlocked: OracleResult[],
   bestClass: ClassId,
 ): void {
   console.log('\nDifficulty with everything unlocked (INFO only)');
   console.log(`  Best class: ${CLASSES[bestClass].name}; oracle picks 2 relics`);
-  console.log('  Mode    Baseline  Unlocked');
+  console.log('  Mode    Baseline win  Baseline margin  Unlocked win  Unlocked margin');
   for (const result of baseline) {
     const other = unlocked.find((entry) => entry.difficulty === result.difficulty)!;
     console.log(
-      `  ${DIFFICULTIES[result.difficulty].name.padEnd(7)} ${`${(result.winRate * 100).toFixed(1)}%`.padStart(8)}  ${`${(other.winRate * 100).toFixed(1)}%`.padStart(8)}`,
+      `  ${DIFFICULTIES[result.difficulty].name.padEnd(7)} ${`${(result.winRate * 100).toFixed(1)}%`.padStart(11)}  ${`${averageMargin(result.oracle).toFixed(1)}%`.padStart(15)}  ${`${(other.winRate * 100).toFixed(1)}%`.padStart(12)}  ${`${averageMargin(other.oracle).toFixed(1)}%`.padStart(15)}`,
     );
   }
 }
@@ -864,6 +916,35 @@ function printEarlyDeathRates(results: ModeResult[]): void {
       `  ${DIFFICULTIES[result.difficulty].name.padEnd(7)} ${`${((blind.beforeEarly / RUNS) * 100).toFixed(1)}%`.padStart(22)}  ${`${(floor1 * 100).toFixed(1)}%`.padStart(14)}  ${(floor10 === null ? '-' : `${(floor10 * 100).toFixed(1)}%`).padStart(25)}`,
     );
   }
+}
+
+function mean(values: readonly number[]): number {
+  return values.length === 0 ? 0 : values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+function median(values: readonly number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0 ? (sorted[middle - 1]! + sorted[middle]!) / 2 : sorted[middle]!;
+}
+
+function averageMargin(summary: Summary): number {
+  return mean(summary.bossMargins);
+}
+
+function medianMargin(summary: Summary): number {
+  return median(summary.bossMargins);
+}
+
+function marginDelta(
+  result: OracleResult,
+  baseline: OracleResult,
+): { avg: number; median: number } {
+  const diffs = result.oracle.bossMargins.map(
+    (value, index) => value - (baseline.oracle.bossMargins[index] ?? 0),
+  );
+  return { avg: mean(diffs), median: median(diffs) };
 }
 
 function averageGems(summary: Summary): number {
@@ -891,150 +972,63 @@ function printGemTable(results: ModeResult[]): void {
   );
 }
 
-interface ClassRow {
-  classId: ClassId;
-  normal: number;
-  hard: number;
-  hell: number;
-  avgFloor: number;
-  avgGold: number;
-}
+function printClassTable(baseline: OracleResult[]): ClassResult[] {
+  const classes: ClassResult[] = CLASS_ORDER.map((classId) => ({
+    classId,
+    results: DIFFICULTY_ORDER.map((difficulty) => runOracleMode(difficulty, loadout(classId))),
+  }));
 
-function printClassTable(): ClassRow[] {
-  const rows: ClassRow[] = [];
-  console.log('\nClass win rates (oracle, no run relics)');
-  console.log('  Class      Normal  Hard  Hell  Avg floor  Avg gold');
-  for (const classId of CLASS_ORDER) {
-    const normal = runMode('normal', loadout(classId));
-    const hard = runMode('hard', loadout(classId));
-    const hell = runMode('hell', loadout(classId));
-    const avgFloor =
-      (normal.oracle.floorTotal + hard.oracle.floorTotal + hell.oracle.floorTotal) / (RUNS * 3);
-    const avgGold =
-      (normal.oracle.goldTotal + hard.oracle.goldTotal + hell.oracle.goldTotal) / (RUNS * 3);
-    rows.push({
-      classId,
-      normal: normal.winRate,
-      hard: hard.winRate,
-      hell: hell.winRate,
-      avgFloor,
-      avgGold,
-    });
+  console.log('\nClass boss margin vs Adventurer (oracle, no relics, pairwise)');
+  for (const difficulty of DIFFICULTY_ORDER) {
+    const base = baseline.find((entry) => entry.difficulty === difficulty)!;
     console.log(
-      `  ${CLASSES[classId].name.padEnd(10)} ${`${(normal.winRate * 100).toFixed(1)}%`.padStart(6)}  ${`${(hard.winRate * 100).toFixed(1)}%`.padStart(4)}  ${`${(hell.winRate * 100).toFixed(1)}%`.padStart(4)}  ${avgFloor.toFixed(1).padStart(9)}  ${avgGold.toFixed(1).padStart(8)}`,
+      `\n  ${DIFFICULTIES[difficulty].name} baseline: win ${(base.winRate * 100).toFixed(1)}% · avg margin ${averageMargin(base.oracle).toFixed(1)}% · median ${medianMargin(base.oracle).toFixed(1)}%`,
     );
-  }
-  return rows;
-}
-
-interface RelicRow {
-  relicId: RelicId;
-  winRate: number;
-  delta: number;
-  gems: number;
-}
-
-function printRelicTable(): RelicRow[] {
-  const baseline = runMode('hard', loadout()).winRate;
-  const rows: RelicRow[] = [];
-  console.log('\nRelic impact (oracle, Hard, acquired at floor 3)');
-  console.log('  Relic              Win     Δ vs none  Gems/run');
-  for (const relicId of RELIC_ORDER) {
-    const result = runMode('hard', loadout('adventurer', [], [relicId]));
-    const delta = (result.winRate - baseline) * 100;
-    const gems = result.oracle.gemsTotal / RUNS;
-    rows.push({ relicId, winRate: result.winRate, delta, gems });
-    console.log(
-      `  ${RELICS[relicId].name.padEnd(18)} ${`${(result.winRate * 100).toFixed(1)}%`.padStart(6)}  ${`${delta >= 0 ? '+' : ''}${delta.toFixed(1)}pp`.padStart(9)}  ${gems.toFixed(1).padStart(8)}`,
-    );
-  }
-  return rows;
-}
-
-const COMBAT_ECONOMY_RELICS: readonly RelicId[] = [
-  'vampireFang',
-  'luckyCoin',
-  'ironSkin',
-  'scholarsQuill',
-  'glassSword',
-  'alchemistsFlask',
-  'misersPouch',
-  'bandolier',
-  'berserkersTotem',
-];
-
-const INFORMATION_RELICS: readonly RelicId[] = ['seersMonocle', 'treasureMap'];
-
-function metaVerdicts(classes: ClassRow[], relics: RelicRow[], gemRuns: number): void {
-  const adventurer = classes.find((row) => row.classId === 'adventurer')!;
-  const classRangeMisses = classes
-    .filter((row) => row.classId !== 'adventurer')
-    .flatMap((row) =>
-      (['hard', 'hell'] as const)
-        .filter((mode) => Math.abs(row[mode] - adventurer[mode]) > 0.12)
-        .map(
-          (mode) =>
-            `${CLASSES[row.classId].name} ${mode} ${(row[mode] * 100).toFixed(1)}% vs ${(adventurer[mode] * 100).toFixed(1)}%`,
-        ),
-    );
-
-  const classImpactMisses = classes
-    .filter((row) => row.classId !== 'adventurer')
-    .filter((row) => {
-      const winEdge = Math.max(
-        row.normal - adventurer.normal,
-        row.hard - adventurer.hard,
-        row.hell - adventurer.hell,
+    console.log('  Class      Win    Avg Δ margin  Median Δ margin');
+    for (const row of classes) {
+      const result = row.results.find((entry) => entry.difficulty === difficulty)!;
+      const delta = marginDelta(result, base);
+      console.log(
+        `  ${CLASSES[row.classId].name.padEnd(10)} ${`${(result.winRate * 100).toFixed(1)}%`.padStart(5)}  ${`${delta.avg >= 0 ? '+' : ''}${delta.avg.toFixed(1)}pp`.padStart(13)}  ${`${delta.median >= 0 ? '+' : ''}${delta.median.toFixed(1)}pp`.padStart(15)}`,
       );
-      const floorEdge = row.avgFloor - adventurer.avgFloor;
-      const goldEdge = adventurer.avgGold > 0 ? row.avgGold / adventurer.avgGold - 1 : 0;
-      return winEdge < 0.03 && floorEdge < 0.3 && goldEdge < 0.03;
-    })
-    .map((row) => CLASSES[row.classId].name);
-
-  const combatMisses = relics
-    .filter((row) => COMBAT_ECONOMY_RELICS.includes(row.relicId))
-    .filter((row) => row.delta < 2 || row.delta > 10)
-    .map(
-      (row) => `${RELICS[row.relicId].name} ${row.delta >= 0 ? '+' : ''}${row.delta.toFixed(1)}pp`,
-    );
-  const cursed = relics.find((row) => row.relicId === 'cursedIdol')!;
-  const cursedOk = cursed.delta >= -15 && cursed.delta <= 0;
-  const gemOk = gemRuns >= 25 && gemRuns <= 40;
-
-  const rows: [string, boolean, string][] = [
-    [
-      'Classes within ±12pp of Adventurer on Hard/Hell',
-      classRangeMisses.length === 0,
-      classRangeMisses.length === 0 ? 'within range' : classRangeMisses.join('; '),
-    ],
-    [
-      'Every class is at least 3 points better somewhere',
-      classImpactMisses.length === 0,
-      classImpactMisses.length === 0 ? 'all classes have an edge' : classImpactMisses.join('; '),
-    ],
-    [
-      'Combat/economy relics gain +2..+10pp on Hard',
-      combatMisses.length === 0,
-      combatMisses.length === 0 ? 'within range' : combatMisses.join('; '),
-    ],
-    [
-      'Cursed Idol loses 0..-15pp on Hard',
-      cursedOk,
-      `${cursed.delta >= 0 ? '+' : ''}${cursed.delta.toFixed(1)}pp · ${cursed.gems.toFixed(1)} gems/run`,
-    ],
-    ['Estimated 25–40 typical runs to unlock everything', gemOk, `${gemRuns} runs`],
-  ];
-
-  console.log('\nMeta guardrails (INFO)');
-  for (const [label, pass, detail] of rows) {
-    console.log(`  INFO  ${pass ? 'met' : 'miss'}  ${label}: ${detail}`);
+    }
   }
+  return classes;
+}
+
+function printRelicTable(baseline: OracleResult[]): void {
+  const relics = RELIC_ORDER.map((relicId) => ({
+    relicId,
+    results: DIFFICULTY_ORDER.map((difficulty) =>
+      runOracleMode(difficulty, loadout('adventurer', [], [relicId])),
+    ),
+  }));
+
+  console.log('\nRelic boss margin vs none (oracle, acquired at floor 3, pairwise)');
+  for (const difficulty of DIFFICULTY_ORDER) {
+    const base = baseline.find((entry) => entry.difficulty === difficulty)!;
+    console.log(
+      `\n  ${DIFFICULTIES[difficulty].name} baseline: win ${(base.winRate * 100).toFixed(1)}% · avg margin ${averageMargin(base.oracle).toFixed(1)}% · median ${medianMargin(base.oracle).toFixed(1)}%`,
+    );
+    console.log('  Relic              Win    Avg Δ margin  Median Δ margin');
+    for (const row of relics) {
+      const result = row.results.find((entry) => entry.difficulty === difficulty)!;
+      const delta = marginDelta(result, base);
+      console.log(
+        `  ${RELICS[row.relicId].name.padEnd(18)} ${`${(result.winRate * 100).toFixed(1)}%`.padStart(5)}  ${`${delta.avg >= 0 ? '+' : ''}${delta.avg.toFixed(1)}pp`.padStart(13)}  ${`${delta.median >= 0 ? '+' : ''}${delta.median.toFixed(1)}pp`.padStart(15)}`,
+      );
+    }
+  }
+
+  const cursed = relics.find((row) => row.relicId === 'cursedIdol')!;
+  const hard = cursed.results.find((entry) => entry.difficulty === 'hard')!;
+  console.log(`\n  Cursed Idol gems/run on Hard: ${averageGems(hard.oracle).toFixed(1)}`);
+}
+
+function printGemTarget(gemRuns: number): void {
+  const pass = gemRuns >= 25 && gemRuns <= 40;
   console.log(
-    `  INFO  exempt  Information relics: ${INFORMATION_RELICS.map((id) => {
-      const row = relics.find((entry) => entry.relicId === id)!;
-      return `${RELICS[id].name} ${row.delta >= 0 ? '+' : ''}${row.delta.toFixed(1)}pp`;
-    }).join(', ')}`,
+    `  INFO  ${pass ? 'met' : 'miss'}  Estimated 25–40 typical runs to unlock everything: ${gemRuns} runs`,
   );
 }
 
@@ -1080,14 +1074,16 @@ printBossTable(results);
 printEarlyDeathRates(results);
 targetVerdicts(results);
 printGemTable(results);
-const classes = printClassTable();
+const oracleBaseline = DIFFICULTY_ORDER.map((difficulty) => runOracleMode(difficulty, loadout()));
+const classes = printClassTable(oracleBaseline);
 const bestClass = bestClassFor(classes);
 const unlocked = DIFFICULTY_ORDER.map((difficulty) =>
-  runMode(difficulty, loadout(bestClass, [], [...ALL_RELICS])),
+  runOracleMode(difficulty, loadout(bestClass, [], [...ALL_RELICS])),
 );
 printUnlockedComparison(results, unlocked, bestClass);
-const relics = printRelicTable();
+printRelicTable(oracleBaseline);
 const normal = results.find((result) => result.difficulty === 'normal')!;
 const gemRuns = Math.ceil(netUnlockCost() / averageGems(normal.blind));
-metaVerdicts(classes, relics, gemRuns);
+console.log('\nGem target (INFO)');
+printGemTarget(gemRuns);
 console.log(`\nCompleted in ${((Date.now() - started) / 1000).toFixed(1)}s`);

@@ -33,7 +33,7 @@ export function potionHealFor(classId: ClassId, relics: readonly RelicId[]): num
   const bonus = hasRelic(relics, 'alchemistsFlask')
     ? (RELICS.alchemistsFlask.potionHealBonus ?? 0)
     : 0;
-  return Math.round(ITEM_RULES.potionHeal * multiplier + bonus);
+  return Math.ceil(ITEM_RULES.potionHeal * multiplier + bonus);
 }
 
 /** Adds the class/relic surcharges after the difficulty price multiplier. */

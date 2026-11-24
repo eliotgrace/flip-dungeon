@@ -26,6 +26,7 @@ import {
   useScroll,
 } from '../src/game/actions';
 import { generateFloor } from '../src/game/generate';
+import { potionHealFor } from '../src/game/loadout';
 import { blankTiles, currentMonsterPower, getArea, getNeighbours } from '../src/game/board';
 import type {
   Difficulty,
@@ -1417,6 +1418,11 @@ describe('classes and relics', () => {
     expect(mapAfter.tiles.some((tile) => tile.content.kind === 'stairs' && tile.revealed)).toBe(
       true,
     );
+  });
+
+  it('rounds the Cleric potion heal up and keeps the Alchemist bonus', () => {
+    expect(potionHealFor('cleric', [])).toBe(6);
+    expect(potionHealFor('adventurer', ['alchemistsFlask'])).toBe(6);
   });
 
   it('raises the scroll cap and scroll count with Bandolier', () => {

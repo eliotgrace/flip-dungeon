@@ -285,7 +285,7 @@ Classes are chosen on the title screen before a New Run and persist as the last 
 | Adventurer 🧭 | No modifiers                                               | Free   |
 | Knight 🛡️     | Starts with 3 shield, shield cap +3; shop potions +2 gold  | 30 💎  |
 | Rogue 🗡️      | Starts with +2 scrolls (cap applies), +50% gold; −3 max HP | 30 💎  |
-| Cleric ✨     | Potions heal double, level-up heal +2; −25% XP             | 40 💎  |
+| Cleric ✨     | Potions heal +50% (rounded up), level-up heal +2; −25% XP  | 40 💎  |
 
 #### 4.6.3 Achievements
 
@@ -314,15 +314,15 @@ On first load of the meta key, existing `flipdungeon.best` data retroactively aw
 - **Storage:** `flipdungeon.meta` (versioned) holds gems, unlocked relics/classes, achievements and the selected class. `SAVE_VERSION` is now 6; v5 run saves are migrated with Adventurer/no relics/zeroed new counters. The best/unlocks keys are untouched.
 - **Dev:** `?gems=500` adds test gems; `?unlockAll=1` still unlocks difficulties.
 
-#### 4.6.5 Sim guardrails (1,000 runs)
+#### 4.6.5 Sim reporting (1,000 runs)
 
-These are the current two-sided checks. They are deliberately reported as misses where the deterministic Hard boss threshold makes a spec effect jump from ~0 to a near-certain win. Miser’s divisor was the only spec value that could be tuned into its band (÷10 → ÷20); all other relic/class spec effects were kept unchanged rather than inventing new trade-offs.
+The class/relic win-rate guardrails were removed because Hard sits on a boss-exchange threshold: small combat/economy effects jump win rate from ~0 to +38pp. The sim now reports **boss margin** alongside win rate:
 
-- Difficulty targets on the baseline loadout: Easy 99.7%, Normal 99.3%, Hard 61.1%, Hell 33.8% — all met and strictly ordered.
-- Everything unlocked (best class, oracle picks two relics): Easy 99.8%, Normal 99.8%, Hard 99.9%, Hell 99.0% — INFO only; much easier, as expected.
-- Classes (Normal/Hard/Hell): Adventurer 99.3/61.1/33.8; Knight 99.4/84.9/18.1; Rogue 98.8/98.2/37.1; Cleric 99.7/99.4/99.4. The ±12pp Hard/Hell range is **not met** by Knight/Rogue/Cleric; all classes do have a ≥3-point edge somewhere.
-- Combat/economy relic Hard deltas: Vampire +38.2, Lucky +37.4, Iron +37.9, Scholar +37.8, Glass +38.3, Alchemist +37.4, Miser +2.1 (tuned /20), Bandolier 0.0, Berserker +38.7. Apart from Miser, the +2..+10 band is **not met**; a no-effect relic measures 0, while any real sustain/gold effect crosses the boss threshold.
-- Information relics (exempt): Seer +14.0, Treasure Map −52.2. Cursed Idol −61.1 and 60.6 gems/run; its −15..0 band is **not met**.
+- Boss margin = `(HP + shield) / max HP` immediately after the boss chest appears, as a percentage. A loss counts as 0. Example: 10 HP + 3 shield at 20 max HP = 65%.
+- For every class and relic, per difficulty, the sim reports the win rate and the **paired average and median margin change** versus the no-relic Adventurer baseline (same seeds).
+- Difficulty targets on the baseline loadout remain Easy 99.7%, Normal 99.3%, Hard 61.1%, Hell 33.8% — all met and strictly ordered.
+- Everything unlocked (best class, oracle picks two relics): Easy 99.8%, Normal 99.8%, Hard 99.7%, Hell 98.8%; average margins 57.4/53.2/40.0/40.8 vs baseline 37.4/18.4/6.5/3.5. INFO only; much easier as expected.
+- Class and relic tables are printed per difficulty with win rate, average Δ margin and median Δ margin. No class/relic pass/fail verdicts are applied.
 - Gem estimate: 245 💎 total, 149 💎 after one-time achievements; 29 typical (blind Normal) runs to unlock everything (25–40 met).
 
 ---
