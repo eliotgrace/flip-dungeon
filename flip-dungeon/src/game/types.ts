@@ -120,6 +120,8 @@ export type Status = 'awaitingFirstTap' | 'playing' | 'shop' | 'dead' | 'won';
 export interface RunStats {
   monstersSlain: number;
   goldEarned: number;
+  /** Gold picked up from gold piles (drives Lucky Coin's rate). */
+  goldPiles: number;
   /** Gold handed to shopkeepers (not loot lost to overflow). */
   goldSpent: number;
   tilesRevealed: number;

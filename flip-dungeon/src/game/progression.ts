@@ -189,6 +189,7 @@ export function floorGains(state: GameState): RunStats {
   return {
     monstersSlain: state.stats.monstersSlain - state.floorStartStats.monstersSlain,
     goldEarned: state.stats.goldEarned - state.floorStartStats.goldEarned,
+    goldPiles: state.stats.goldPiles - state.floorStartStats.goldPiles,
     goldSpent: state.stats.goldSpent - state.floorStartStats.goldSpent,
     tilesRevealed: state.stats.tilesRevealed - state.floorStartStats.tilesRevealed,
     floorsCleared: state.stats.floorsCleared - state.floorStartStats.floorsCleared,

@@ -141,6 +141,7 @@ function isRunStats(value: unknown): value is RunStats {
   return (
     isInt(value.monstersSlain, 0) &&
     isInt(value.goldEarned, 0) &&
+    isInt(value.goldPiles, 0) &&
     isInt(value.goldSpent, 0) &&
     isInt(value.tilesRevealed, 0) &&
     isInt(value.floorsCleared, 0) &&
@@ -611,6 +612,7 @@ function migrateLegacyStats(value: unknown, gold = 0): unknown {
   if (!isRecord(value)) return value;
   return {
     ...value,
+    goldPiles: isInt(value.goldPiles, 0) ? value.goldPiles : 0,
     floorsCleared: isInt(value.floorsCleared, 0) ? value.floorsCleared : 0,
     floorsWithoutFight: isInt(value.floorsWithoutFight, 0) ? value.floorsWithoutFight : 0,
     maxGoldHeld: isInt(value.maxGoldHeld, 0) ? value.maxGoldHeld : gold,

@@ -1,5 +1,6 @@
 import { monsterPower } from '../config';
-import type { Difficulty, MonsterId, Tile, TileContent } from './types';
+import { relicPowerBonusFor } from './loadout';
+import type { Difficulty, MonsterId, RelicId, Tile, TileContent } from './types';
 
 export function makeTile(content: TileContent = { kind: 'empty' }): Tile {
   return { content, revealed: false, mark: null, adjacentPower: 0 };
@@ -209,7 +210,7 @@ export function remainingPower(
   width: number,
   height: number,
   difficulty: Difficulty = 'normal',
-  powerBonus = 0,
+  relics: readonly RelicId[] = [],
 ): number {
   const tile = tiles[index]!;
   let value = tile.adjacentPower;
@@ -219,7 +220,13 @@ export function remainingPower(
     if (neighbour.revealed && neighbour.content.kind === 'monster') {
       value -= neighbour.content.power;
     } else if (!neighbour.revealed && neighbour.mark !== null && neighbour.mark !== 'unknown') {
-      value -= currentMonsterPower(tiles, neighbour.mark, difficulty, powerBonus);
+      const base = monsterPower(neighbour.mark, difficulty);
+      value -= currentMonsterPower(
+        tiles,
+        neighbour.mark,
+        difficulty,
+        relicPowerBonusFor(relics, base),
+      );
     }
   }
 

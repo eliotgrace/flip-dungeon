@@ -1,6 +1,6 @@
-import { DIFFICULTIES, MONSTERS, RELICS } from '../config';
+import { DIFFICULTIES, MONSTERS, RELICS, monsterPower } from '../config';
 import { currentMonsterPower, hydraHeadsAlive, monsterLegend, remainingPower } from '../game/board';
-import { relicMonsterPowerBonus } from '../game/loadout';
+import { relicPowerBonusFor } from '../game/loadout';
 import { xpForNextLevel } from '../game/progression';
 import type { Difficulty, GameState, RelicId, Tile } from '../game/types';
 import { FLAG_SPRITE, ITEM_NAMES, MONSTER_SPRITES, spriteFor } from './sprites';
@@ -31,7 +31,7 @@ function describeTile(
   assist: boolean,
   difficulty: Difficulty,
   tiles: readonly Tile[],
-  powerBonus = 0,
+  relics: readonly RelicId[],
 ): string {
   const content = tile.content;
 
@@ -39,7 +39,13 @@ function describeTile(
     if (tile.mark === null) return `Hidden tile, row ${row} column ${column}`;
     if (tile.mark === 'unknown') return 'Hidden tile, flagged';
     const definition = MONSTERS[tile.mark];
-    const power = currentMonsterPower(tiles, tile.mark, difficulty, powerBonus);
+    const base = monsterPower(tile.mark, difficulty);
+    const power = currentMonsterPower(
+      tiles,
+      tile.mark,
+      difficulty,
+      relicPowerBonusFor(relics, base),
+    );
     return `Hidden tile, marked as ${definition.name}, power ${power}`;
   }
 
@@ -593,7 +599,6 @@ export class GameView {
     const row = Math.floor(index / state.width) + 1;
     const column = (index % state.width) + 1;
     const classes = ['tile'];
-    const powerBonus = relicMonsterPowerBonus(state.relics);
     let shownPower = 0;
 
     if (!tile.revealed) {
@@ -608,11 +613,12 @@ export class GameView {
           button.innerHTML = `<span class="flag">${FLAG_SPRITE}</span>`;
         } else {
           classes.push('tile--marked-monster');
+          const base = monsterPower(tile.mark, state.difficulty);
           const markPower = currentMonsterPower(
             state.tiles,
             tile.mark,
             state.difficulty,
-            powerBonus,
+            relicPowerBonusFor(state.relics, base),
           );
           button.innerHTML =
             `<span class="sprite mark-sprite" aria-hidden="true">${MONSTER_SPRITES[tile.mark]}</span>` +
@@ -640,7 +646,7 @@ export class GameView {
             state.width,
             state.height,
             state.difficulty,
-            powerBonus,
+            state.relics,
           )
         : tile.adjacentPower;
 
@@ -666,7 +672,7 @@ export class GameView {
         assist,
         state.difficulty,
         state.tiles,
-        powerBonus,
+        state.relics,
       ),
     );
   }

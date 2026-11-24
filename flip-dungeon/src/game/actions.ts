@@ -32,7 +32,6 @@ import {
   floorStartShield,
   hasRelic,
   potionHealFor,
-  relicMonsterPowerBonus,
   scrollCapFor,
   shieldCapFor,
   xpGainFor,
@@ -108,6 +107,7 @@ function emptyStats(startGold = 0): RunStats {
   return {
     monstersSlain: 0,
     goldEarned: 0,
+    goldPiles: 0,
     goldSpent: 0,
     tilesRevealed: 0,
     floorsCleared: 0,
@@ -129,7 +129,7 @@ export function createFloorState(
 ): GameState {
   const config = getFloorConfigForDifficulty(difficulty, floor);
   const floorPlayer = { ...player };
-  const gainedShield = floorStartShield(floorPlayer, loadout.relics);
+  const gainedShield = floorStartShield(floorPlayer, loadout.relics, floor);
   if (gainedShield > 0) {
     floorPlayer.shield = Math.min(shieldCapFor(loadout.classId), floorPlayer.shield + gainedShield);
   }
@@ -352,12 +352,7 @@ function fight(state: GameState, index: number, prefix: GameEvent[]): ActionResu
   // Hydra heads grow after each sibling dies, so use the current live power.
   const attackPower =
     monster.monster === 'hydraHead'
-      ? currentMonsterPower(
-          state.tiles,
-          'hydraHead',
-          state.difficulty,
-          relicMonsterPowerBonus(state.relics),
-        )
+      ? currentMonsterPower(state.tiles, 'hydraHead', state.difficulty)
       : monster.power;
   const { absorbed, damage } = resolveDamage(attackPower, state.player.shield);
   tile.content = { ...monster, alive: false };
@@ -416,9 +411,11 @@ function fight(state: GameState, index: number, prefix: GameEvent[]): ActionResu
     };
   }
 
-  const healOnKill = hasRelic(state.relics, 'vampireFang')
-    ? (RELICS.vampireFang.healOnKill ?? 0)
-    : 0;
+  const healEvery = RELICS.vampireFang.healOnKillEvery ?? 1;
+  const healOnKill =
+    hasRelic(state.relics, 'vampireFang') && stats.monstersSlain % healEvery === 0
+      ? (RELICS.vampireFang.healOnKill ?? 0)
+      : 0;
   const healedHp = healOnKill > 0 ? Math.min(state.player.maxHp, hp + healOnKill) : hp;
   const xpResult = grantXp({ ...state.player, hp: healedHp, shield }, gainedXp, state.difficulty, {
     levelUpHealBonus: CLASSES[state.classId].levelUpHealBonus ?? 0,
@@ -504,9 +501,11 @@ function bossExchange(
   }
 
   if (killed) {
-    const healOnKill = hasRelic(state.relics, 'vampireFang')
-      ? (RELICS.vampireFang.healOnKill ?? 0)
-      : 0;
+    const healEvery = RELICS.vampireFang.healOnKillEvery ?? 1;
+    const healOnKill =
+      hasRelic(state.relics, 'vampireFang') && stats.monstersSlain % healEvery === 0
+        ? (RELICS.vampireFang.healOnKill ?? 0)
+        : 0;
     if (healOnKill > 0) {
       player.hp = Math.min(player.maxHp, player.hp + healOnKill);
     }
@@ -550,7 +549,12 @@ export function collect(state: GameState, index: number): ActionResult {
 
   switch (item.item) {
     case 'gold': {
-      const lucky = hasRelic(state.relics, 'luckyCoin') ? (RELICS.luckyCoin.goldPerPile ?? 0) : 0;
+      stats.goldPiles += 1;
+      const every = RELICS.luckyCoin.goldPerPileEvery ?? 1;
+      const lucky =
+        hasRelic(state.relics, 'luckyCoin') && stats.goldPiles % every === 0
+          ? (RELICS.luckyCoin.goldPerPile ?? 0)
+          : 0;
       amount = (item.amount ?? 0) + lucky;
       addGold(player, stats, amount);
       break;

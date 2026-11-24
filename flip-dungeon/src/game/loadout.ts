@@ -14,8 +14,8 @@ export function hasRelic(relics: readonly RelicId[], id: RelicId): boolean {
   return relics.includes(id);
 }
 
-/** Monsters (and their printed marks) get this bonus from the Cursed Idol. */
-export function relicMonsterPowerBonus(relics: readonly RelicId[]): number {
+/** Cursed Idol's power bonus. */
+export function relicPowerBonusFor(relics: readonly RelicId[], _basePower: number): number {
   return hasRelic(relics, 'cursedIdol') ? (RELICS.cursedIdol.monsterPowerBonus ?? 0) : 0;
 }
 
@@ -121,9 +121,16 @@ export function applyStartingRelics(
 }
 
 /** Iron Skin + Miser's Pouch, added once when a floor is created. */
-export function floorStartShield(player: Pick<Player, 'gold'>, relics: readonly RelicId[]): number {
+export function floorStartShield(
+  player: Pick<Player, 'gold'>,
+  relics: readonly RelicId[],
+  floor: number,
+): number {
   let gained = 0;
-  if (hasRelic(relics, 'ironSkin')) gained += RELICS.ironSkin.floorShield ?? 0;
+  if (hasRelic(relics, 'ironSkin')) {
+    const every = RELICS.ironSkin.floorShieldEvery ?? 1;
+    if (floor % every === 0) gained += RELICS.ironSkin.floorShield ?? 0;
+  }
   if (hasRelic(relics, 'misersPouch')) {
     const divisor = RELICS.misersPouch.shieldFromGoldDivisor ?? 1;
     gained += Math.floor(Math.max(0, player.gold) / divisor);

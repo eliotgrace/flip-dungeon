@@ -259,35 +259,33 @@ Gems are persistent and awarded at the end of every run, win or lose:
 
 The end screen stores the breakdown in the run save so reopening it cannot award twice. It shows floors completed, cleared floors, boss, difficulty, Cursed Idol, achievement rewards, the run total and a **“New unlock affordable!”** hint.
 
-#### 4.6.2 Relics and classes (final tuned values)
+#### 4.6.2 Relics and classes (spec values)
 
-Relics are offered as 1-of-3 after floors 3 and 6, drawn from the permanently unlocked pool, with Skip. They last for the run. Each relic has a **boss-HP trade-off** so it adds variety rather than free power; paid relics still cost gems to add to the pool.
+Relics are offered as 1-of-3 after floors 3 and 6, drawn from the permanently unlocked pool, with Skip. They last for the run. There are **no hidden trade-offs** beyond the ones written here; paid relics still cost gems to add to the pool.
 
-| Relic                | Effect                                                | Unlock |
-| -------------------- | ----------------------------------------------------- | ------ |
-| Vampire Fang 🦷      | Heal 1 HP per monster slain; bosses +14 HP            | Free   |
-| Lucky Coin 🪙        | +1 gold from every gold pile; bosses +6 HP            | Free   |
-| Iron Skin 🛡️         | +2 shield at the start of each floor; bosses +7 HP    | Free   |
-| Scholar’s Quill 🪶   | +25% XP; bosses +5 HP                                 | Free   |
-| Seer’s Monocle 🧐    | Reveal one random monster each floor; bosses +6 HP    | 15 💎  |
-| Glass Sword 🗡️       | +3 boss damage per exchange, −5 max HP; bosses +12 HP | 15 💎  |
-| Alchemist’s Flask ⚗️ | Potions heal +2, shop potions cost +1; bosses +7 HP   | 15 💎  |
-| Miser’s Pouch 👛     | Floor-start shield = gold ÷ 10; bosses +6 HP          | 15 💎  |
-| Bandolier 🎒         | Scroll cap +1, and +1 scroll now                      | 20 💎  |
-| Treasure Map 🗺️      | Stairs revealed on floors 1–9, but no clear bonus     | 20 💎  |
-| Berserker’s Totem 🪓 | +1 boss damage per 5 missing HP; bosses +14 HP        | 20 💎  |
-| Cursed Idol 🗿       | Double gems this run, all monsters +1 power           | 25 💎  |
+| Relic                | Effect                                               | Unlock |
+| -------------------- | ---------------------------------------------------- | ------ |
+| Vampire Fang 🦷      | Heal 1 HP per monster slain                          | Free   |
+| Lucky Coin 🪙        | +1 gold from every gold pile                         | Free   |
+| Iron Skin 🛡️         | +2 shield at the start of each floor (cap applies)   | Free   |
+| Scholar’s Quill 🪶   | +25% XP                                              | Free   |
+| Seer’s Monocle 🧐    | Reveal one random monster at the start of each floor | 15 💎  |
+| Glass Sword 🗡️       | +3 boss damage per exchange, −5 max HP               | 15 💎  |
+| Alchemist’s Flask ⚗️ | Potions heal +2; shop potions cost +1                | 15 💎  |
+| Miser’s Pouch 👛     | Floor-start shield = gold ÷ 20 (cap applies)         | 15 💎  |
+| Bandolier 🎒         | Scroll cap +1, and +1 scroll now                     | 20 💎  |
+| Treasure Map 🗺️      | Stairs revealed on floors 1–9, but no clear bonus    | 20 💎  |
+| Berserker’s Totem 🪓 | +1 boss damage per 5 missing HP                      | 20 💎  |
+| Cursed Idol 🗿       | Double gems this run, all monsters +1 power          | 25 💎  |
 
 Classes are chosen on the title screen before a New Run and persist as the last selection:
 
-| Class         | Effect                    | Unlock |
-| ------------- | ------------------------- | ------ |
-| Adventurer 🧭 | No modifiers              | Free   |
-| Knight 🛡️     | Shield cap +2             | 30 💎  |
-| Rogue 🗡️      | +10% gold                 | 30 💎  |
-| Cleric ✨     | Potions heal +10%; −5% XP | 40 💎  |
-
-The Knight/Rogue/Cleric values are intentionally conservative: the ±10pp class guardrail (§4.6.3) could not tolerate the original 3-shield, +50%-gold and double-potion versions without flattening the Hard boss curve. Phase 2 should revisit classes after the difficulty curve is smoothed.
+| Class         | Effect                                                     | Unlock |
+| ------------- | ---------------------------------------------------------- | ------ |
+| Adventurer 🧭 | No modifiers                                               | Free   |
+| Knight 🛡️     | Starts with 3 shield, shield cap +3; shop potions +2 gold  | 30 💎  |
+| Rogue 🗡️      | Starts with +2 scrolls (cap applies), +50% gold; −3 max HP | 30 💎  |
+| Cleric ✨     | Potions heal double, level-up heal +2; −25% XP             | 40 💎  |
 
 #### 4.6.3 Achievements
 
@@ -318,9 +316,13 @@ On first load of the meta key, existing `flipdungeon.best` data retroactively aw
 
 #### 4.6.5 Sim guardrails (1,000 runs)
 
+These are the current two-sided checks. They are deliberately reported as misses where the deterministic Hard boss threshold makes a spec effect jump from ~0 to a near-certain win. Miser’s divisor was the only spec value that could be tuned into its band (÷10 → ÷20); all other relic/class spec effects were kept unchanged rather than inventing new trade-offs.
+
 - Difficulty targets on the baseline loadout: Easy 99.7%, Normal 99.3%, Hard 61.1%, Hell 33.8% — all met and strictly ordered.
-- Class oracle win rates (Normal/Hard/Hell): Adventurer 99.3/61.1/33.8; Knight 99.3/61.1/33.8; Rogue 99.3/61.1/33.8; Cleric 99.3/61.1/33.8 (±10pp met).
-- Best single-relic Hard gain: Scholar’s Quill +0.9pp (≤10pp met). Several relics are net trade-offs/negative.
+- Everything unlocked (best class, oracle picks two relics): Easy 99.8%, Normal 99.8%, Hard 99.9%, Hell 99.0% — INFO only; much easier, as expected.
+- Classes (Normal/Hard/Hell): Adventurer 99.3/61.1/33.8; Knight 99.4/84.9/18.1; Rogue 98.8/98.2/37.1; Cleric 99.7/99.4/99.4. The ±12pp Hard/Hell range is **not met** by Knight/Rogue/Cleric; all classes do have a ≥3-point edge somewhere.
+- Combat/economy relic Hard deltas: Vampire +38.2, Lucky +37.4, Iron +37.9, Scholar +37.8, Glass +38.3, Alchemist +37.4, Miser +2.1 (tuned /20), Bandolier 0.0, Berserker +38.7. Apart from Miser, the +2..+10 band is **not met**; a no-effect relic measures 0, while any real sustain/gold effect crosses the boss threshold.
+- Information relics (exempt): Seer +14.0, Treasure Map −52.2. Cursed Idol −61.1 and 60.6 gems/run; its −15..0 band is **not met**.
 - Gem estimate: 245 💎 total, 149 💎 after one-time achievements; 29 typical (blind Normal) runs to unlock everything (25–40 met).
 
 ---

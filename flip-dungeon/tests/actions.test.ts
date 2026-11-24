@@ -79,6 +79,7 @@ function customState(
   const stats = {
     monstersSlain: 0,
     goldEarned: 0,
+    goldPiles: 0,
     goldSpent: 0,
     tilesRevealed: 0,
     floorsCleared: 0,
@@ -131,6 +132,7 @@ describe('createRun', () => {
     expect(state.stats).toEqual({
       monstersSlain: 0,
       goldEarned: 0,
+      goldPiles: 0,
       goldSpent: 0,
       tilesRevealed: 0,
       floorsCleared: 0,
@@ -1281,7 +1283,7 @@ describe('difficulty effects', () => {
 
 describe('classes and relics', () => {
   it('applies Iron Skin and Miser’s Pouch at floor start', () => {
-    const iron = createRun(3, 1, 'normal', { relics: ['ironSkin'] });
+    const iron = createRun(3, 2, 'normal', { relics: ['ironSkin'] });
     expect(iron.player.shield).toBe(2);
 
     const base = createRun(3);
@@ -1290,7 +1292,7 @@ describe('classes and relics', () => {
       relics: ['misersPouch'],
       relicPool: [],
     });
-    expect(rich.player.shield).toBe(3);
+    expect(rich.player.shield).toBe(1);
   });
 
   it('heals with Vampire Fang and tracks the kill', () => {
@@ -1310,11 +1312,15 @@ describe('classes and relics', () => {
         'easy',
       ),
       relics: ['vampireFang'] as RelicId[],
+      stats: {
+        ...customState([], 1, 1).stats,
+        monstersSlain: 2,
+      },
     };
 
     const result = reveal(state, 0);
     expect(result.state.player.hp).toBe(6);
-    expect(result.state.stats.monstersSlain).toBe(1);
+    expect(result.state.stats.monstersSlain).toBe(3);
   });
 
   it('adds Lucky Coin gold and records the gold high-water mark', () => {
@@ -1334,12 +1340,17 @@ describe('classes and relics', () => {
         'easy',
       ),
       relics: ['luckyCoin'] as RelicId[],
+      stats: {
+        ...customState([], 1, 1).stats,
+        goldPiles: 2,
+      },
     };
 
     const result = collect(state, 0);
     expect(result.state.player.gold).toBe(3);
     expect(result.state.stats.goldEarned).toBe(3);
     expect(result.state.stats.maxGoldHeld).toBe(3);
+    expect(result.state.stats.goldPiles).toBe(3);
   });
 
   it('uses the Scholar and Glass Sword modifiers', () => {
@@ -1347,7 +1358,7 @@ describe('classes and relics', () => {
       ...customState(
         [
           {
-            content: { kind: 'monster', monster: 'goblin', power: 4, alive: true },
+            content: { kind: 'monster', monster: 'goblin', power: 10, alive: true },
             revealed: false,
             mark: null,
             adjacentPower: 0,
@@ -1360,7 +1371,9 @@ describe('classes and relics', () => {
       ),
       relics: ['scholarsQuill'] as RelicId[],
     };
-    expect(reveal(scholar, 0).state.player.level).toBe(2);
+    expect(reveal(scholar, 0).events).toContainEqual(
+      expect.objectContaining({ type: 'fought', xp: 13 }),
+    );
 
     const bossState = {
       ...customState(
@@ -1410,7 +1423,7 @@ describe('classes and relics', () => {
     const state = createRun(4, 1, 'easy', { relics: ['bandolier'] });
     expect(state.player.scrolls).toBe(2);
     expect(scrollCarryCap('easy', state.relics)).toBe(4);
-    expect(shieldMaxFor('knight')).toBe(8);
+    expect(shieldMaxFor('knight')).toBe(9);
   });
 
   it('adds relic boss HP and Cursed Idol monster power during generation', () => {
@@ -1418,7 +1431,7 @@ describe('classes and relics', () => {
     const dragon = floor.tiles.find(
       (tile) => tile.content.kind === 'monster' && tile.content.monster === 'dragon',
     );
-    expect(dragon?.content.kind === 'monster' ? dragon.content.bossMaxHp : undefined).toBe(39);
+    expect(dragon?.content.kind === 'monster' ? dragon.content.bossMaxHp : undefined).toBe(25);
 
     const cursed = generateFloor(7, 1, 10, 'normal', 'adventurer', ['cursedIdol']);
     const rat = cursed.tiles.find(

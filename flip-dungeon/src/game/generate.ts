@@ -1,7 +1,5 @@
 import {
-  CLASSES,
   ITEM_RULES,
-  RELICS,
   bossHpFor,
   getFloorConfigForDifficulty,
   monsterPower,
@@ -9,7 +7,7 @@ import {
   type LootItemId,
 } from '../config';
 import { computeAdjacentPower, getNeighbours, makeTile } from './board';
-import { relicMonsterPowerBonus } from './loadout';
+import { relicPowerBonusFor } from './loadout';
 import { mulberry32, randInt, seedForFloor, type Rng } from './rng';
 import type { ClassId, Difficulty, RelicId, Tile } from './types';
 
@@ -56,9 +54,6 @@ export function generateFloor(
   }
 
   const rng = mulberry32(seedForFloor(runSeed, floor));
-  const powerBonus = relicMonsterPowerBonus(relics);
-  const classBossHpBonus = CLASSES[classId].bossHpBonus ?? 0;
-  const relicBossHpBonus = relics.reduce((sum, id) => sum + (RELICS[id].bossHpBonus ?? 0), 0);
   const tiles = Array.from({ length: tileCount }, () => makeTile());
   const safeZone = new Set<number>([startIndex, ...getNeighbours(startIndex, width, height)]);
   const taken = new Set<number>([startIndex]);
@@ -81,15 +76,12 @@ export function generateFloor(
   for (const entry of config.monsters) {
     for (let placed = 0; placed < entry.count; placed += 1) {
       const index = takeRandom(rng, monsterPool);
-      const baseBossHp = bossHpFor(entry.id, difficulty);
-      const bossHp =
-        baseBossHp === undefined
-          ? undefined
-          : baseBossHp + relicBossHpBonus + (entry.id === 'dragon' ? classBossHpBonus : 0);
+      const bossHp = bossHpFor(entry.id, difficulty);
+      const basePower = monsterPower(entry.id, difficulty);
       tiles[index] = makeTile({
         kind: 'monster',
         monster: entry.id,
-        power: monsterPower(entry.id, difficulty) + powerBonus,
+        power: basePower + relicPowerBonusFor(relics, basePower),
         alive: true,
         ...(bossHp === undefined ? {} : { bossHp, bossMaxHp: bossHp }),
       });

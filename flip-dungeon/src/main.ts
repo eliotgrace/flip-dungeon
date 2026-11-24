@@ -21,7 +21,7 @@ import {
   useScroll,
 } from './game/actions';
 import { currentMonsterPower, hydraHeadsAlive } from './game/board';
-import { hasRelic, relicMonsterPowerBonus } from './game/loadout';
+import { hasRelic, relicPowerBonusFor } from './game/loadout';
 import { dragonIsAwake, isFloorCleared } from './game/progression';
 import type { ClassId, Difficulty, GameEvent, GameState, MetaState, TileMark } from './game/types';
 import {
@@ -670,17 +670,20 @@ class Game {
       .sort(
         (a, b) => monsterPower(a, this.state.difficulty) - monsterPower(b, this.state.difficulty),
       )
-      .map((monster) => ({
-        monster,
-        power: currentMonsterPower(
-          this.state.tiles,
+      .map((monster) => {
+        const base = monsterPower(monster, this.state.difficulty);
+        return {
           monster,
-          this.state.difficulty,
-          relicMonsterPowerBonus(this.state.relics),
-        ),
-        sprite: MONSTER_SPRITES[monster],
-        name: MONSTERS[monster].name,
-      }));
+          power: currentMonsterPower(
+            this.state.tiles,
+            monster,
+            this.state.difficulty,
+            relicPowerBonusFor(this.state.relics, base),
+          ),
+          sprite: MONSTER_SPRITES[monster],
+          name: MONSTERS[monster].name,
+        };
+      });
   }
 
   private applyMark(index: number, mark: TileMark | null): void {
@@ -704,11 +707,12 @@ class Game {
       this.view?.setMessage('Marked as unknown.');
     } else {
       const definition = MONSTERS[mark];
+      const base = monsterPower(mark, this.state.difficulty);
       const power = currentMonsterPower(
         this.state.tiles,
         mark,
         this.state.difficulty,
-        relicMonsterPowerBonus(this.state.relics),
+        relicPowerBonusFor(this.state.relics, base),
       );
       this.view?.setMessage(`Marked as ${definition.name} (power ${power}).`);
     }

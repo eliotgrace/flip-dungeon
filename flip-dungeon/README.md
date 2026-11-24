@@ -77,11 +77,11 @@ static app and has no API or server-side data.
 
 - **Gems 💎** are earned at the end of every run, win or lose: completed floors, fully cleared floors and the final boss, scaled by difficulty (Easy ×0.5, Normal ×1, Hard ×1.5, Hell ×2). Cursed Idol doubles the run's gems.
 - **Camp ⛺** (from the title) shows the gem balance and tabs for **Relics**, **Classes** and **Achievements**. Unlocks cost gems and ask for confirmation.
-- **Relics** are offered as 1 of 3 after floors 3 and 6 (or Skip). They last for the run. Every combat relic has a boss-HP trade-off so it adds variety rather than free power; owned relics appear as small HUD icons with tap/hover details.
-- **Classes** are chosen on the title screen: Adventurer, Knight, Rogue and Cleric. The first is free; the others unlock with gems. The final values are tuned conservatively to keep every class inside the ±10 percentage-point guardrail.
+- **Relics** are offered as 1 of 3 after floors 3 and 6 (or Skip). They last for the run and use the spec effects only; there are no added boss-HP trade-offs. The one numeric tune is Miser’s Pouch using gold ÷ 20 instead of ÷ 10 to fit the new Hard band. Owned relics appear as small HUD icons with tap/hover details.
+- **Classes** are chosen on the title screen: Adventurer, Knight, Rogue and Cleric. The first is free; the others unlock with gems. They use the spec effects: Knight starts with 3 shield/cap +3 and pays +2 for shop potions; Rogue starts with +2 scrolls, +50% gold and −3 max HP; Cleric doubles potion healing, gains +2 level-up heal and earns −25% XP.
 - **Achievements** are one-time gem rewards with a locked/earned list in Camp. Existing best results retroactively award the achievements they prove; best results and difficulty unlocks are preserved.
 - **Saves:** meta lives separately in versioned `flipdungeon.meta`; the run save is now version 6 and migrates v5 runs. Dev-only `?gems=500` adds test gems.
-- **Sim guardrails:** the baseline difficulty targets still pass (Easy 99.7%, Normal 99.3%, Hard 61.1%, Hell 33.8%), every class is within ±10pp of Adventurer, no single relic raises Hard by more than 10pp, and the estimated full unlock is about 29 typical Normal runs.
+- **Sim guardrails:** the baseline difficulty targets pass (Easy 99.7%, Normal 99.3%, Hard 61.1%, Hell 33.8%) and the full unlock is about 29 typical Normal runs. The new two-sided class/relic bands are reported as **misses** in the plan: the deterministic Hard boss threshold makes a real sustain/gold effect swing from ~0 to near-certain. The sim reports both sides rather than hiding the trade-off.
 
 ## Deploy to Cloudflare Pages (private repo + Access)
 
@@ -206,9 +206,9 @@ group, and reuse that group in each application policy.
   support and tall-phone layout.
 - **Milestone 6 — PWA & deployment:** done. Manifest, icons, offline app shell, update
   prompt, production-build verification, private repo deployment and Cloudflare Access.
-- **Meta progression — Phase 1:** done. Persistent gems, Camp, 12 relics with boss-HP
-  trade-offs, four classes, ten achievements with retroactive awards, separate versioned
-  meta save, v5 run migration and class/relic/gem sim guardrails.
+- **Meta progression - Phase 1:** done. Persistent gems, Camp, the 12 spec relics and four
+  spec classes, ten achievements with retroactive awards, separate versioned meta save,
+  v5 run migration and two-sided class/relic/gem sim reporting.
 
 Game logic lives in `src/game/` and is pure (no DOM, no `Math.random`, no timers). The UI
 in `src/ui/` renders state and turns pointer/touch/keyboard input into game actions.

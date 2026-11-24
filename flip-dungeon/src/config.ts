@@ -272,8 +272,11 @@ export interface RelicDefinition {
   /** Permanent gem cost; 0 means free from the start. */
   cost: number;
   healOnKill?: number;
+  healOnKillEvery?: number;
   goldPerPile?: number;
+  goldPerPileEvery?: number;
   floorShield?: number;
+  floorShieldEvery?: number;
   xpMultiplier?: number;
   revealMonsterAtFloorStart?: boolean;
   bossDamage?: number;
@@ -288,8 +291,6 @@ export interface RelicDefinition {
   bossDamagePerMissingHp?: number;
   gemMultiplier?: number;
   monsterPowerBonus?: number;
-  /** Trade-off: extra boss HP for the final fight. */
-  bossHpBonus?: number;
 }
 
 /**
@@ -301,75 +302,67 @@ export const RELICS: Record<RelicId, RelicDefinition> = {
     id: 'vampireFang',
     name: 'Vampire Fang',
     icon: '🦷',
-    description: 'Heal 1 HP per monster slain; bosses +14 HP',
+    description: 'Heal 1 HP per monster slain',
     cost: 0,
     healOnKill: 1,
-    bossHpBonus: 14,
   },
   luckyCoin: {
     id: 'luckyCoin',
     name: 'Lucky Coin',
     icon: '🪙',
-    description: '+1 gold from every gold pile; bosses +6 HP',
+    description: '+1 gold from every gold pile',
     cost: 0,
     goldPerPile: 1,
-    bossHpBonus: 6,
   },
   ironSkin: {
     id: 'ironSkin',
     name: 'Iron Skin',
     icon: '🛡️',
-    description: '+2 shield at the start of each floor; bosses +7 HP',
+    description: '+2 shield at the start of each floor (cap applies)',
     cost: 0,
     floorShield: 2,
-    bossHpBonus: 7,
   },
   scholarsQuill: {
     id: 'scholarsQuill',
     name: "Scholar's Quill",
     icon: '🪶',
-    description: '+25% XP; bosses +5 HP',
+    description: '+25% XP',
     cost: 0,
     xpMultiplier: 1.25,
-    bossHpBonus: 5,
   },
   seersMonocle: {
     id: 'seersMonocle',
     name: "Seer's Monocle",
     icon: '🧐',
-    description: 'Reveal one random monster each floor; bosses +6 HP',
+    description: 'Reveal one random monster at the start of each floor',
     cost: 15,
     revealMonsterAtFloorStart: true,
-    bossHpBonus: 6,
   },
   glassSword: {
     id: 'glassSword',
     name: 'Glass Sword',
     icon: '🗡️',
-    description: '+3 boss damage per exchange, −5 max HP; bosses +12 HP',
+    description: '+3 boss damage per exchange, −5 max HP',
     cost: 15,
     bossDamage: 3,
     maxHpDelta: -5,
-    bossHpBonus: 12,
   },
   alchemistsFlask: {
     id: 'alchemistsFlask',
     name: "Alchemist's Flask",
     icon: '⚗️',
-    description: 'Potions heal +2, cost +1; bosses +7 HP',
+    description: 'Potions heal +2; shop potions cost +1',
     cost: 15,
     potionHealBonus: 2,
     shopPotionPriceBonus: 1,
-    bossHpBonus: 7,
   },
   misersPouch: {
     id: 'misersPouch',
     name: "Miser's Pouch",
     icon: '👛',
-    description: 'Floor-start shield = gold ÷ 10; bosses +6 HP',
+    description: 'Floor-start shield = gold ÷ 20 (cap applies)',
     cost: 15,
-    shieldFromGoldDivisor: 10,
-    bossHpBonus: 6,
+    shieldFromGoldDivisor: 20,
   },
   bandolier: {
     id: 'bandolier',
@@ -393,10 +386,9 @@ export const RELICS: Record<RelicId, RelicDefinition> = {
     id: 'berserkersTotem',
     name: "Berserker's Totem",
     icon: '🪓',
-    description: '+1 boss damage per 5 missing HP; bosses +14 HP',
+    description: '+1 boss damage per 5 missing HP',
     cost: 20,
     bossDamagePerMissingHp: 5,
-    bossHpBonus: 14,
   },
   cursedIdol: {
     id: 'cursedIdol',
@@ -446,8 +438,6 @@ export interface ClassDefinition {
   potionHealMultiplier?: number;
   levelUpHealBonus?: number;
   xpMultiplier?: number;
-  /** Trade-off: extra boss HP in this class's final fight. */
-  bossHpBonus?: number;
 }
 
 export const CLASSES: Record<ClassId, ClassDefinition> = {
@@ -462,26 +452,31 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
     id: 'knight',
     name: 'Knight',
     icon: '🛡️',
-    description: 'Shield cap +2',
+    description: 'Starts with 3 shield, shield cap +3; shop potions +2 gold',
     cost: 30,
-    shieldCapBonus: 2,
+    startingShield: 3,
+    shieldCapBonus: 3,
+    shopPotionPriceBonus: 2,
   },
   rogue: {
     id: 'rogue',
     name: 'Rogue',
     icon: '🗡️',
-    description: '+10% gold',
+    description: 'Starts with +2 scrolls (cap applies), +50% gold; −3 max HP',
     cost: 30,
-    goldMultiplier: 1.1,
+    startingScrolls: 2,
+    goldMultiplier: 1.5,
+    maxHpDelta: -3,
   },
   cleric: {
     id: 'cleric',
     name: 'Cleric',
     icon: '✨',
-    description: 'Potions heal +10%; −5% XP',
+    description: 'Potions heal double, level-up heal +2; −25% XP',
     cost: 40,
-    potionHealMultiplier: 1.1,
-    xpMultiplier: 0.95,
+    potionHealMultiplier: 2,
+    levelUpHealBonus: 2,
+    xpMultiplier: 0.75,
   },
 };
 

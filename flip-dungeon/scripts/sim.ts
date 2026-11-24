@@ -81,6 +81,7 @@ interface BotRun {
   bossMaxHp: number;
   bossExchanges: number;
   gems: number;
+  gold: number;
 }
 
 interface RunLoadout {
@@ -91,6 +92,8 @@ interface RunLoadout {
 
 type Bot = (seed: number) => BotRun;
 type ShopPolicy = (state: GameState, rng: Rng) => GameState;
+
+const ALL_RELICS: readonly RelicId[] = [...RELIC_ORDER];
 
 const ORACLE_RELIC_PRIORITY: readonly RelicId[] = [
   'vampireFang',
@@ -147,6 +150,7 @@ function closeTrace(run: BotRun, state: GameState): void {
   if (state.status === 'dead') current.died = true;
   run.won = state.status === 'won';
   run.gems = gemBreakdown(state).total;
+  run.gold = state.player.gold;
 }
 
 /** The floor is finished; the shop that follows still belongs to its trace. */
@@ -467,6 +471,7 @@ function playBot(
     bossMaxHp: 0,
     bossExchanges: 0,
     gems: 0,
+    gold: 0,
   };
   let actions = 0;
   const isOracle = shopRng === null;
@@ -622,6 +627,8 @@ interface Summary {
   bossHpTotal: number;
   bossExchangesTotal: number;
   gemsTotal: number;
+  floorTotal: number;
+  goldTotal: number;
 }
 
 function emptyFloors(): FloorAggregate[] {
@@ -643,6 +650,8 @@ function simulate(bot: Bot): Summary {
   let bossHpTotal = 0;
   let bossExchangesTotal = 0;
   let gemsTotal = 0;
+  let floorTotal = 0;
+  let goldTotal = 0;
 
   for (let runIndex = 0; runIndex < RUNS; runIndex += 1) {
     const run = bot(BASE_SEED + runIndex);
@@ -660,6 +669,8 @@ function simulate(bot: Bot): Summary {
     if (run.trace.some((trace) => trace.died && trace.floor < EARLY_DEATH_FLOOR)) beforeEarly += 1;
     highest[run.trace[run.trace.length - 1]!.floor] += 1;
     gemsTotal += run.gems;
+    floorTotal += run.trace[run.trace.length - 1]!.floor;
+    goldTotal += run.gold;
     if (run.bossSeen) {
       bossSamples += 1;
       bossLevelTotal += run.bossLevel;
@@ -678,6 +689,8 @@ function simulate(bot: Bot): Summary {
     bossHpTotal,
     bossExchangesTotal,
     gemsTotal,
+    floorTotal,
+    goldTotal,
   };
 }
 
@@ -820,6 +833,26 @@ function printSummaryTable(results: ModeResult[]): void {
   }
 }
 
+function bestClassFor(classes: ClassRow[]): ClassId {
+  return [...classes].sort((a, b) => b.hard + b.hell - (a.hard + a.hell))[0]!.classId;
+}
+
+function printUnlockedComparison(
+  baseline: ModeResult[],
+  unlocked: ModeResult[],
+  bestClass: ClassId,
+): void {
+  console.log('\nDifficulty with everything unlocked (INFO only)');
+  console.log(`  Best class: ${CLASSES[bestClass].name}; oracle picks 2 relics`);
+  console.log('  Mode    Baseline  Unlocked');
+  for (const result of baseline) {
+    const other = unlocked.find((entry) => entry.difficulty === result.difficulty)!;
+    console.log(
+      `  ${DIFFICULTIES[result.difficulty].name.padEnd(7)} ${`${(result.winRate * 100).toFixed(1)}%`.padStart(8)}  ${`${(other.winRate * 100).toFixed(1)}%`.padStart(8)}`,
+    );
+  }
+}
+
 function printEarlyDeathRates(results: ModeResult[]): void {
   console.log('\nEarly pressure (blind)');
   console.log('  Mode    Died before floor 6  Floor-1 death  Floor-10 death (n>=50)');
@@ -863,19 +896,32 @@ interface ClassRow {
   normal: number;
   hard: number;
   hell: number;
+  avgFloor: number;
+  avgGold: number;
 }
 
 function printClassTable(): ClassRow[] {
   const rows: ClassRow[] = [];
   console.log('\nClass win rates (oracle, no run relics)');
-  console.log('  Class      Normal  Hard  Hell');
+  console.log('  Class      Normal  Hard  Hell  Avg floor  Avg gold');
   for (const classId of CLASS_ORDER) {
-    const normal = runMode('normal', loadout(classId)).winRate;
-    const hard = runMode('hard', loadout(classId)).winRate;
-    const hell = runMode('hell', loadout(classId)).winRate;
-    rows.push({ classId, normal, hard, hell });
+    const normal = runMode('normal', loadout(classId));
+    const hard = runMode('hard', loadout(classId));
+    const hell = runMode('hell', loadout(classId));
+    const avgFloor =
+      (normal.oracle.floorTotal + hard.oracle.floorTotal + hell.oracle.floorTotal) / (RUNS * 3);
+    const avgGold =
+      (normal.oracle.goldTotal + hard.oracle.goldTotal + hell.oracle.goldTotal) / (RUNS * 3);
+    rows.push({
+      classId,
+      normal: normal.winRate,
+      hard: hard.winRate,
+      hell: hell.winRate,
+      avgFloor,
+      avgGold,
+    });
     console.log(
-      `  ${CLASSES[classId].name.padEnd(10)} ${`${(normal * 100).toFixed(1)}%`.padStart(6)}  ${`${(hard * 100).toFixed(1)}%`.padStart(4)}  ${`${(hell * 100).toFixed(1)}%`.padStart(4)}`,
+      `  ${CLASSES[classId].name.padEnd(10)} ${`${(normal.winRate * 100).toFixed(1)}%`.padStart(6)}  ${`${(hard.winRate * 100).toFixed(1)}%`.padStart(4)}  ${`${(hell.winRate * 100).toFixed(1)}%`.padStart(4)}  ${avgFloor.toFixed(1).padStart(9)}  ${avgGold.toFixed(1).padStart(8)}`,
     );
   }
   return rows;
@@ -885,49 +931,97 @@ interface RelicRow {
   relicId: RelicId;
   winRate: number;
   delta: number;
+  gems: number;
 }
 
 function printRelicTable(): RelicRow[] {
   const baseline = runMode('hard', loadout()).winRate;
   const rows: RelicRow[] = [];
   console.log('\nRelic impact (oracle, Hard, acquired at floor 3)');
-  console.log('  Relic              Win     Δ vs none');
+  console.log('  Relic              Win     Δ vs none  Gems/run');
   for (const relicId of RELIC_ORDER) {
-    const winRate = runMode('hard', loadout('adventurer', [], [relicId])).winRate;
-    const delta = (winRate - baseline) * 100;
-    rows.push({ relicId, winRate, delta });
+    const result = runMode('hard', loadout('adventurer', [], [relicId]));
+    const delta = (result.winRate - baseline) * 100;
+    const gems = result.oracle.gemsTotal / RUNS;
+    rows.push({ relicId, winRate: result.winRate, delta, gems });
     console.log(
-      `  ${RELICS[relicId].name.padEnd(18)} ${`${(winRate * 100).toFixed(1)}%`.padStart(6)}  ${`${delta >= 0 ? '+' : ''}${delta.toFixed(1)}pp`.padStart(9)}`,
+      `  ${RELICS[relicId].name.padEnd(18)} ${`${(result.winRate * 100).toFixed(1)}%`.padStart(6)}  ${`${delta >= 0 ? '+' : ''}${delta.toFixed(1)}pp`.padStart(9)}  ${gems.toFixed(1).padStart(8)}`,
     );
   }
   return rows;
 }
 
+const COMBAT_ECONOMY_RELICS: readonly RelicId[] = [
+  'vampireFang',
+  'luckyCoin',
+  'ironSkin',
+  'scholarsQuill',
+  'glassSword',
+  'alchemistsFlask',
+  'misersPouch',
+  'bandolier',
+  'berserkersTotem',
+];
+
+const INFORMATION_RELICS: readonly RelicId[] = ['seersMonocle', 'treasureMap'];
+
 function metaVerdicts(classes: ClassRow[], relics: RelicRow[], gemRuns: number): void {
   const adventurer = classes.find((row) => row.classId === 'adventurer')!;
-  const classMisses = classes
+  const classRangeMisses = classes
     .filter((row) => row.classId !== 'adventurer')
     .flatMap((row) =>
-      (['normal', 'hard', 'hell'] as const)
-        .filter((mode) => Math.abs(row[mode] - adventurer[mode]) > 0.1)
+      (['hard', 'hell'] as const)
+        .filter((mode) => Math.abs(row[mode] - adventurer[mode]) > 0.12)
         .map(
           (mode) =>
             `${CLASSES[row.classId].name} ${mode} ${(row[mode] * 100).toFixed(1)}% vs ${(adventurer[mode] * 100).toFixed(1)}%`,
         ),
     );
-  const worstRelic = [...relics].sort((a, b) => b.delta - a.delta)[0]!;
+
+  const classImpactMisses = classes
+    .filter((row) => row.classId !== 'adventurer')
+    .filter((row) => {
+      const winEdge = Math.max(
+        row.normal - adventurer.normal,
+        row.hard - adventurer.hard,
+        row.hell - adventurer.hell,
+      );
+      const floorEdge = row.avgFloor - adventurer.avgFloor;
+      const goldEdge = adventurer.avgGold > 0 ? row.avgGold / adventurer.avgGold - 1 : 0;
+      return winEdge < 0.03 && floorEdge < 0.3 && goldEdge < 0.03;
+    })
+    .map((row) => CLASSES[row.classId].name);
+
+  const combatMisses = relics
+    .filter((row) => COMBAT_ECONOMY_RELICS.includes(row.relicId))
+    .filter((row) => row.delta < 2 || row.delta > 10)
+    .map(
+      (row) => `${RELICS[row.relicId].name} ${row.delta >= 0 ? '+' : ''}${row.delta.toFixed(1)}pp`,
+    );
+  const cursed = relics.find((row) => row.relicId === 'cursedIdol')!;
+  const cursedOk = cursed.delta >= -15 && cursed.delta <= 0;
   const gemOk = gemRuns >= 25 && gemRuns <= 40;
 
   const rows: [string, boolean, string][] = [
     [
-      'Every class is within ±10pp of Adventurer (Normal/Hard/Hell)',
-      classMisses.length === 0,
-      classMisses.length === 0 ? 'within range' : classMisses.join('; '),
+      'Classes within ±12pp of Adventurer on Hard/Hell',
+      classRangeMisses.length === 0,
+      classRangeMisses.length === 0 ? 'within range' : classRangeMisses.join('; '),
     ],
     [
-      'No relic raises Hard win rate by more than 10pp',
-      worstRelic.delta <= 10,
-      `${RELICS[worstRelic.relicId].name} ${worstRelic.delta >= 0 ? '+' : ''}${worstRelic.delta.toFixed(1)}pp`,
+      'Every class is at least 3 points better somewhere',
+      classImpactMisses.length === 0,
+      classImpactMisses.length === 0 ? 'all classes have an edge' : classImpactMisses.join('; '),
+    ],
+    [
+      'Combat/economy relics gain +2..+10pp on Hard',
+      combatMisses.length === 0,
+      combatMisses.length === 0 ? 'within range' : combatMisses.join('; '),
+    ],
+    [
+      'Cursed Idol loses 0..-15pp on Hard',
+      cursedOk,
+      `${cursed.delta >= 0 ? '+' : ''}${cursed.delta.toFixed(1)}pp · ${cursed.gems.toFixed(1)} gems/run`,
     ],
     ['Estimated 25–40 typical runs to unlock everything', gemOk, `${gemRuns} runs`],
   ];
@@ -936,6 +1030,12 @@ function metaVerdicts(classes: ClassRow[], relics: RelicRow[], gemRuns: number):
   for (const [label, pass, detail] of rows) {
     console.log(`  INFO  ${pass ? 'met' : 'miss'}  ${label}: ${detail}`);
   }
+  console.log(
+    `  INFO  exempt  Information relics: ${INFORMATION_RELICS.map((id) => {
+      const row = relics.find((entry) => entry.relicId === id)!;
+      return `${RELICS[id].name} ${row.delta >= 0 ? '+' : ''}${row.delta.toFixed(1)}pp`;
+    }).join(', ')}`,
+  );
 }
 
 function targetVerdicts(results: ModeResult[]): void {
@@ -981,6 +1081,11 @@ printEarlyDeathRates(results);
 targetVerdicts(results);
 printGemTable(results);
 const classes = printClassTable();
+const bestClass = bestClassFor(classes);
+const unlocked = DIFFICULTY_ORDER.map((difficulty) =>
+  runMode(difficulty, loadout(bestClass, [], [...ALL_RELICS])),
+);
+printUnlockedComparison(results, unlocked, bestClass);
 const relics = printRelicTable();
 const normal = results.find((result) => result.difficulty === 'normal')!;
 const gemRuns = Math.ceil(netUnlockCost() / averageGems(normal.blind));

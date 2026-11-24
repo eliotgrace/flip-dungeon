@@ -109,6 +109,7 @@ export function createDevRun(
     {
       monstersSlain: 0,
       goldEarned: 0,
+      goldPiles: 0,
       goldSpent: 0,
       tilesRevealed: 0,
       floorsCleared: 0,
