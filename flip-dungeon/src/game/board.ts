@@ -120,15 +120,18 @@ export function currentMonsterPower(
   tiles: readonly Tile[],
   monster: MonsterId,
   difficulty: Difficulty,
+  powerBonus = 0,
 ): number {
-  if (monster !== 'hydraHead') return monsterPower(monster, difficulty);
+  if (monster !== 'hydraHead') return monsterPower(monster, difficulty) + powerBonus;
 
   const heads = tiles.filter(
     (tile) => tile.content.kind === 'monster' && tile.content.monster === 'hydraHead',
   );
   const first = heads.find((tile) => tile.content.kind === 'monster');
   const base =
-    first?.content.kind === 'monster' ? first.content.power : monsterPower(monster, difficulty);
+    first?.content.kind === 'monster'
+      ? first.content.power
+      : monsterPower(monster, difficulty) + powerBonus;
   const dead = heads.filter(
     (tile) => tile.content.kind === 'monster' && !tile.content.alive,
   ).length;
@@ -206,6 +209,7 @@ export function remainingPower(
   width: number,
   height: number,
   difficulty: Difficulty = 'normal',
+  powerBonus = 0,
 ): number {
   const tile = tiles[index]!;
   let value = tile.adjacentPower;
@@ -215,7 +219,7 @@ export function remainingPower(
     if (neighbour.revealed && neighbour.content.kind === 'monster') {
       value -= neighbour.content.power;
     } else if (!neighbour.revealed && neighbour.mark !== null && neighbour.mark !== 'unknown') {
-      value -= currentMonsterPower(tiles, neighbour.mark, difficulty);
+      value -= currentMonsterPower(tiles, neighbour.mark, difficulty, powerBonus);
     }
   }
 

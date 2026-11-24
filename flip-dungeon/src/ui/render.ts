@@ -1,7 +1,8 @@
-import { DIFFICULTIES, MONSTERS } from '../config';
+import { DIFFICULTIES, MONSTERS, RELICS } from '../config';
 import { currentMonsterPower, hydraHeadsAlive, monsterLegend, remainingPower } from '../game/board';
+import { relicMonsterPowerBonus } from '../game/loadout';
 import { xpForNextLevel } from '../game/progression';
-import type { Difficulty, GameState, Tile } from '../game/types';
+import type { Difficulty, GameState, RelicId, Tile } from '../game/types';
 import { FLAG_SPRITE, ITEM_NAMES, MONSTER_SPRITES, spriteFor } from './sprites';
 
 const TILE_GAP = 4;
@@ -30,6 +31,7 @@ function describeTile(
   assist: boolean,
   difficulty: Difficulty,
   tiles: readonly Tile[],
+  powerBonus = 0,
 ): string {
   const content = tile.content;
 
@@ -37,7 +39,7 @@ function describeTile(
     if (tile.mark === null) return `Hidden tile, row ${row} column ${column}`;
     if (tile.mark === 'unknown') return 'Hidden tile, flagged';
     const definition = MONSTERS[tile.mark];
-    const power = currentMonsterPower(tiles, tile.mark, difficulty);
+    const power = currentMonsterPower(tiles, tile.mark, difficulty, powerBonus);
     return `Hidden tile, marked as ${definition.name}, power ${power}`;
   }
 
@@ -103,6 +105,8 @@ export class GameView {
   private readonly xpFill: HTMLElement;
   private readonly goldEl: HTMLElement;
   private readonly goldGroup: HTMLElement;
+  private readonly relicEl: HTMLElement;
+  private readonly relicTipEl: HTMLElement;
   private readonly flagButton: HTMLButtonElement;
   private readonly scrollButton: HTMLButtonElement;
   private readonly resizeObserver: ResizeObserver;
@@ -112,6 +116,7 @@ export class GameView {
   private rows = 0;
   private hintVisible = false;
   private bossVisible = false;
+  private relicTipTimer: number | null = null;
 
   constructor(root: HTMLElement, handlers: GameViewHandlers) {
     root.innerHTML = `
@@ -143,6 +148,7 @@ export class GameView {
             <span class="hud-icon" aria-hidden="true">💰</span>
             <span class="hud-num" data-gold>0</span>
           </div>
+          <div class="hud-group hud-relics" data-relics title="Relics" hidden></div>
         </div>
         <div class="legend" data-legend role="list" aria-label="Monsters on this floor" hidden></div>
         <div class="hint" data-hint hidden>
@@ -176,6 +182,7 @@ export class GameView {
             ⚙️ Settings
           </button>
         </footer>
+        <div class="relic-tip" data-relic-tip hidden aria-live="polite"></div>
       </div>
     `;
 
@@ -204,6 +211,8 @@ export class GameView {
     this.xpFill = root.querySelector<HTMLElement>('[data-xp-fill]')!;
     this.goldEl = root.querySelector<HTMLElement>('[data-gold]')!;
     this.goldGroup = root.querySelector<HTMLElement>('[data-gold-group]')!;
+    this.relicEl = root.querySelector<HTMLElement>('[data-relics]')!;
+    this.relicTipEl = root.querySelector<HTMLElement>('[data-relic-tip]')!;
     this.flagButton = root.querySelector<HTMLButtonElement>('[data-flag-mode]')!;
     this.scrollButton = root.querySelector<HTMLButtonElement>('[data-scroll]')!;
     const settingsButton = root.querySelector<HTMLButtonElement>('[data-settings]')!;
@@ -226,6 +235,7 @@ export class GameView {
     this.resizeObserver.disconnect();
     window.removeEventListener('resize', this.onWindowResize);
     window.removeEventListener('orientationchange', this.onWindowResize);
+    if (this.relicTipTimer !== null) window.clearTimeout(this.relicTipTimer);
     document
       .querySelectorAll('.effect-flash, .moment-banner, .floating-text')
       .forEach((element) => element.remove());
@@ -250,6 +260,7 @@ export class GameView {
     this.board.classList.toggle('is-targeting', mode.scrollMode);
 
     this.renderHud(state);
+    this.renderRelics(state);
     this.renderLegend(state);
     this.renderBoss(state);
 
@@ -418,6 +429,49 @@ export class GameView {
     this.goldGroup.setAttribute('aria-label', `${player.gold} gold`);
   }
 
+  private renderRelics(state: GameState): void {
+    const relics = state.relics;
+    this.relicEl.hidden = relics.length === 0;
+    this.relicEl.replaceChildren();
+    if (this.relicTipTimer !== null) {
+      window.clearTimeout(this.relicTipTimer);
+      this.relicTipTimer = null;
+    }
+    this.relicTipEl.hidden = true;
+
+    for (const relic of relics) {
+      const definition = RELICS[relic];
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'relic-chip';
+      chip.textContent = definition.icon;
+      chip.title = `${definition.name} — ${definition.description}`;
+      chip.setAttribute(
+        'aria-label',
+        `${definition.name}: ${definition.description}. Tap for details.`,
+      );
+      chip.addEventListener('click', () => this.showRelicTip(chip, relic));
+      this.relicEl.appendChild(chip);
+    }
+  }
+
+  private showRelicTip(anchor: HTMLElement, relic: RelicId): void {
+    const definition = RELICS[relic];
+    const rect = anchor.getBoundingClientRect();
+    this.relicTipEl.textContent = `${definition.icon} ${definition.name} — ${definition.description}`;
+    this.relicTipEl.hidden = false;
+    this.relicTipEl.style.left = `${Math.min(
+      window.innerWidth - 12,
+      Math.max(12, rect.left + rect.width / 2),
+    )}px`;
+    this.relicTipEl.style.top = `${rect.bottom + 6}px`;
+    if (this.relicTipTimer !== null) window.clearTimeout(this.relicTipTimer);
+    this.relicTipTimer = window.setTimeout(() => {
+      this.relicTipEl.hidden = true;
+      this.relicTipTimer = null;
+    }, 2800);
+  }
+
   private renderLegend(state: GameState): void {
     // The floor has no contents until the first tap generates it.
     const entries = state.status === 'awaitingFirstTap' ? [] : monsterLegend(state.tiles);
@@ -539,6 +593,7 @@ export class GameView {
     const row = Math.floor(index / state.width) + 1;
     const column = (index % state.width) + 1;
     const classes = ['tile'];
+    const powerBonus = relicMonsterPowerBonus(state.relics);
     let shownPower = 0;
 
     if (!tile.revealed) {
@@ -553,7 +608,12 @@ export class GameView {
           button.innerHTML = `<span class="flag">${FLAG_SPRITE}</span>`;
         } else {
           classes.push('tile--marked-monster');
-          const markPower = currentMonsterPower(state.tiles, tile.mark, state.difficulty);
+          const markPower = currentMonsterPower(
+            state.tiles,
+            tile.mark,
+            state.difficulty,
+            powerBonus,
+          );
           button.innerHTML =
             `<span class="sprite mark-sprite" aria-hidden="true">${MONSTER_SPRITES[tile.mark]}</span>` +
             `<span class="power mark-power">${markPower}</span>` +
@@ -574,7 +634,14 @@ export class GameView {
       }
 
       shownPower = assist
-        ? remainingPower(state.tiles, index, state.width, state.height, state.difficulty)
+        ? remainingPower(
+            state.tiles,
+            index,
+            state.width,
+            state.height,
+            state.difficulty,
+            powerBonus,
+          )
         : tile.adjacentPower;
 
       const sprite = collected ? null : spriteFor(content);
@@ -591,7 +658,16 @@ export class GameView {
     button.className = classes.join(' ');
     button.setAttribute(
       'aria-label',
-      describeTile(tile, row, column, shownPower, assist, state.difficulty, state.tiles),
+      describeTile(
+        tile,
+        row,
+        column,
+        shownPower,
+        assist,
+        state.difficulty,
+        state.tiles,
+        powerBonus,
+      ),
     );
   }
 

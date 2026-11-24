@@ -1,11 +1,30 @@
-import { FINAL_FLOOR, SAVE_VERSION, nextDifficulty } from './config';
+import {
+  ACHIEVEMENTS,
+  ACHIEVEMENT_ORDER,
+  CLASSES,
+  CLASS_ORDER,
+  FINAL_FLOOR,
+  FREE_RELICS,
+  RELIC_ORDER,
+  RELICS,
+  SAVE_VERSION,
+  nextDifficulty,
+} from './config';
+import { buildRunSummary, newAchievementsForRun } from './game/meta';
 import type {
+  AchievementId,
+  ClassId,
   Difficulty,
   GameState,
+  GemBreakdown,
   ItemId,
+  MetaState,
   MonsterId,
   Player,
+  RelicChoice,
+  RelicId,
   RunStats,
+  RunSummary,
   ShopOfferId,
   Status,
   Tile,
@@ -16,8 +35,10 @@ const SETTINGS_KEY = 'flipdungeon.settings';
 const RUN_KEY = 'flipdungeon.run';
 const BEST_KEY = 'flipdungeon.best';
 const UNLOCKS_KEY = 'flipdungeon.unlocks';
+const META_KEY = 'flipdungeon.meta';
 const BEST_VERSION = 2;
 const UNLOCK_VERSION = 1;
+const META_VERSION = 1;
 
 const DIFFICULTY_IDS: readonly Difficulty[] = ['easy', 'normal', 'hard', 'hell'];
 const MONSTER_IDS: readonly MonsterId[] = [
@@ -34,12 +55,18 @@ const MONSTER_IDS: readonly MonsterId[] = [
 const ITEM_IDS: readonly ItemId[] = ['gold', 'potion', 'shield', 'scroll', 'heart', 'chest'];
 const SHOP_IDS: readonly ShopOfferId[] = ['potion', 'scroll', 'shield', 'maxHp'];
 const STATUSES: readonly Status[] = ['awaitingFirstTap', 'playing', 'shop', 'dead', 'won'];
+const RELIC_IDS: readonly RelicId[] = RELIC_ORDER;
+const CLASS_IDS: readonly ClassId[] = CLASS_ORDER;
+const ACHIEVEMENT_IDS: readonly AchievementId[] = ACHIEVEMENT_ORDER;
 
 const DIFFICULTY_SET = new Set<string>(DIFFICULTY_IDS);
 const MONSTER_SET = new Set<string>(MONSTER_IDS);
 const ITEM_SET = new Set<string>(ITEM_IDS);
 const SHOP_SET = new Set<string>(SHOP_IDS);
 const STATUS_SET = new Set<string>(STATUSES);
+const RELIC_SET = new Set<string>(RELIC_IDS);
+const CLASS_SET = new Set<string>(CLASS_IDS);
+const ACHIEVEMENT_SET = new Set<string>(ACHIEVEMENT_IDS);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -69,6 +96,32 @@ function isStatus(value: unknown): value is Status {
   return typeof value === 'string' && STATUS_SET.has(value);
 }
 
+function isRelicId(value: unknown): value is RelicId {
+  return typeof value === 'string' && RELIC_SET.has(value);
+}
+
+function isClassId(value: unknown): value is ClassId {
+  return typeof value === 'string' && CLASS_SET.has(value);
+}
+
+function isAchievementId(value: unknown): value is AchievementId {
+  return typeof value === 'string' && ACHIEVEMENT_SET.has(value);
+}
+
+function isUniqueRelicArray(value: unknown): value is RelicId[] {
+  return Array.isArray(value) && value.every(isRelicId) && new Set(value).size === value.length;
+}
+
+function isRelicChoice(value: unknown): value is RelicChoice {
+  return (
+    isRecord(value) &&
+    isInt(value.floor, 1, FINAL_FLOOR) &&
+    Array.isArray(value.offers) &&
+    value.offers.every(isRelicId) &&
+    new Set(value.offers).size === value.offers.length
+  );
+}
+
 function isPlayer(value: unknown): value is Player {
   if (!isRecord(value)) return false;
   return (
@@ -89,7 +142,37 @@ function isRunStats(value: unknown): value is RunStats {
     isInt(value.monstersSlain, 0) &&
     isInt(value.goldEarned, 0) &&
     isInt(value.goldSpent, 0) &&
-    isInt(value.tilesRevealed, 0)
+    isInt(value.tilesRevealed, 0) &&
+    isInt(value.floorsCleared, 0) &&
+    isInt(value.floorsWithoutFight, 0) &&
+    isInt(value.maxGoldHeld, 0) &&
+    isInt(value.bossesSlain, 0)
+  );
+}
+
+function isGemBreakdown(value: unknown): value is GemBreakdown {
+  if (!isRecord(value)) return false;
+  return (
+    isInt(value.floorsCompleted, 0) &&
+    isInt(value.floorsCleared, 0) &&
+    isInt(value.boss, 0) &&
+    isInt(value.base, 0) &&
+    typeof value.difficultyMultiplier === 'number' &&
+    typeof value.cursedMultiplier === 'number' &&
+    isInt(value.total, 0) &&
+    isInt(value.achievementGems, 0) &&
+    isInt(value.grandTotal, 0)
+  );
+}
+
+function isRunSummary(value: unknown): value is RunSummary {
+  return (
+    isRecord(value) &&
+    isGemBreakdown(value.gems) &&
+    Array.isArray(value.achievements) &&
+    value.achievements.every(isAchievementId) &&
+    new Set(value.achievements).size === value.achievements.length &&
+    typeof value.newUnlockAffordable === 'boolean'
   );
 }
 
@@ -150,6 +233,12 @@ export function isGameState(value: unknown): value is GameState {
   if (!isPlayer(value.player)) return false;
   if (!isRunStats(value.stats) || !isRunStats(value.floorStartStats)) return false;
   if (!isInt(value.maxHpBought, 0)) return false;
+  if (!isClassId(value.classId)) return false;
+  if (!isUniqueRelicArray(value.relics)) return false;
+  if (!isUniqueRelicArray(value.relicPool)) return false;
+  if (value.relicChoice !== null && !isRelicChoice(value.relicChoice)) return false;
+  if (typeof value.bossFightLow !== 'boolean') return false;
+  if (value.runSummary !== undefined && !isRunSummary(value.runSummary)) return false;
   if (typeof value.resultRecorded !== 'boolean') return false;
   if (value.causeOfDeath !== undefined && !isMonsterId(value.causeOfDeath)) return false;
 
@@ -333,14 +422,239 @@ export function unlockAllDifficulties(): void {
   writeUnlocks(DIFFICULTY_IDS);
 }
 
-/** Parses a saved-run envelope; returns null for missing, corrupt or old saves. */
+function emptyMeta(): MetaState {
+  return {
+    version: META_VERSION,
+    gems: 0,
+    unlockedRelics: [...FREE_RELICS],
+    unlockedClasses: ['adventurer'],
+    achievements: [],
+    selectedClass: 'adventurer',
+    runs: 0,
+    wins: 0,
+    totalGemsEarned: 0,
+  };
+}
+
+function sanitizeMeta(value: unknown): MetaState | null {
+  if (!isRecord(value) || value.version !== META_VERSION) return null;
+
+  const relics = new Set<RelicId>(FREE_RELICS);
+  if (Array.isArray(value.unlockedRelics)) {
+    for (const id of value.unlockedRelics) if (isRelicId(id)) relics.add(id);
+  }
+  const classes = new Set<ClassId>(['adventurer']);
+  if (Array.isArray(value.unlockedClasses)) {
+    for (const id of value.unlockedClasses) if (isClassId(id)) classes.add(id);
+  }
+  const achievements = new Set<AchievementId>();
+  if (Array.isArray(value.achievements)) {
+    for (const id of value.achievements) if (isAchievementId(id)) achievements.add(id);
+  }
+
+  const selectedClass =
+    isClassId(value.selectedClass) && classes.has(value.selectedClass)
+      ? value.selectedClass
+      : 'adventurer';
+
+  return {
+    version: META_VERSION,
+    gems: isInt(value.gems, 0) ? value.gems : 0,
+    unlockedRelics: RELIC_IDS.filter((id) => relics.has(id)),
+    unlockedClasses: CLASS_IDS.filter((id) => classes.has(id)),
+    achievements: ACHIEVEMENT_IDS.filter((id) => achievements.has(id)),
+    selectedClass,
+    runs: isInt(value.runs, 0) ? value.runs : 0,
+    wins: isInt(value.wins, 0) ? value.wins : 0,
+    totalGemsEarned: isInt(value.totalGemsEarned, 0) ? value.totalGemsEarned : 0,
+  };
+}
+
+function writeMeta(meta: MetaState): void {
+  try {
+    localStorage.setItem(META_KEY, JSON.stringify(meta));
+  } catch {
+    // Not fatal: meta progress simply does not persist.
+  }
+}
+
+function awardAchievement(meta: MetaState, id: AchievementId): MetaState {
+  if (meta.achievements.includes(id)) return meta;
+  return {
+    ...meta,
+    gems: meta.gems + ACHIEVEMENTS[id].reward,
+    totalGemsEarned: meta.totalGemsEarned + ACHIEVEMENTS[id].reward,
+    achievements: [...meta.achievements, id],
+  };
+}
+
+/** Achievements that old best-result/unlock data can prove. */
+function retroactiveAchievements(meta: MetaState, best: BestBook): AchievementId[] {
+  const earned = new Set(meta.achievements);
+  const missing: AchievementId[] = [];
+  const add = (id: AchievementId): void => {
+    if (!earned.has(id)) missing.push(id);
+  };
+
+  if (DIFFICULTY_IDS.some((difficulty) => best[difficulty].floor >= 3)) add('firstSteps');
+  if (best.normal.wins > 0) add('dragonSlayer');
+  if (best.hard.wins > 0) add('intoTheFire');
+  if (best.hell.wins > 0) add('hydraHunter');
+  if (DIFFICULTY_IDS.some((difficulty) => best[difficulty].gold >= 100)) add('deepPockets');
+  if (meta.unlockedRelics.length >= 5) add('curator');
+
+  return missing;
+}
+
+/** Loads persistent meta, creating/migrating it and awarding provable achievements. */
+export function readMeta(): MetaState {
+  let meta = emptyMeta();
+  try {
+    const raw = localStorage.getItem(META_KEY);
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      meta = sanitizeMeta(parsed) ?? emptyMeta();
+    }
+
+    for (const id of retroactiveAchievements(meta, readBestBook())) {
+      meta = awardAchievement(meta, id);
+    }
+    writeMeta(meta);
+  } catch {
+    // Keep the in-memory defaults when storage is unavailable.
+  }
+  return meta;
+}
+
+/** Spends gems on a relic unlock. Returns the updated meta (unchanged on failure). */
+export function purchaseRelic(id: RelicId): MetaState {
+  let meta = readMeta();
+  if (meta.unlockedRelics.includes(id)) return meta;
+  const cost = RELICS[id].cost;
+  if (cost <= 0 || meta.gems < cost) return meta;
+
+  meta = {
+    ...meta,
+    gems: meta.gems - cost,
+    unlockedRelics: RELIC_IDS.filter(
+      (relic) => meta.unlockedRelics.includes(relic) || relic === id,
+    ),
+  };
+  if (meta.unlockedRelics.length >= 5) meta = awardAchievement(meta, 'curator');
+  writeMeta(meta);
+  return meta;
+}
+
+/** Spends gems on a class unlock. Returns the updated meta (unchanged on failure). */
+export function purchaseClass(id: ClassId): MetaState {
+  const meta = readMeta();
+  if (meta.unlockedClasses.includes(id)) return meta;
+  const cost = CLASSES[id].cost;
+  if (cost <= 0 || meta.gems < cost) return meta;
+
+  const next = {
+    ...meta,
+    gems: meta.gems - cost,
+    unlockedClasses: CLASS_IDS.filter((cls) => meta.unlockedClasses.includes(cls) || cls === id),
+  };
+  writeMeta(next);
+  return next;
+}
+
+export function setSelectedClass(id: ClassId): MetaState {
+  const meta = readMeta();
+  if (!meta.unlockedClasses.includes(id)) return meta;
+  const next = { ...meta, selectedClass: id };
+  writeMeta(next);
+  return next;
+}
+
+/** Dev-only `?gems=N` helper. */
+export function addGems(amount: number): MetaState {
+  const meta = readMeta();
+  const next = {
+    ...meta,
+    gems: meta.gems + Math.max(0, Math.floor(amount)),
+    totalGemsEarned: meta.totalGemsEarned + Math.max(0, Math.floor(amount)),
+  };
+  writeMeta(next);
+  return next;
+}
+
+export interface RecordMetaResult {
+  meta: MetaState;
+  summary: RunSummary;
+}
+
+/**
+ * Folds one finished run into meta: gem formula, one-time achievements and the
+ * "new unlock affordable" hint. The caller stores `summary` on the run so a
+ * reload of the end screen never awards twice.
+ */
+export function recordMetaRun(state: GameState, won: boolean): RecordMetaResult {
+  const meta = readMeta();
+  const achievements = newAchievementsForRun(state, meta);
+  const summary = buildRunSummary(state, meta, achievements);
+  const next = {
+    ...meta,
+    gems: meta.gems + summary.gems.grandTotal,
+    achievements: [...meta.achievements, ...achievements],
+    runs: meta.runs + 1,
+    wins: meta.wins + (won ? 1 : 0),
+    totalGemsEarned: meta.totalGemsEarned + summary.gems.grandTotal,
+  };
+  writeMeta(next);
+  return { meta: next, summary };
+}
+
+function migrateLegacyStats(value: unknown, gold = 0): unknown {
+  if (!isRecord(value)) return value;
+  return {
+    ...value,
+    floorsCleared: isInt(value.floorsCleared, 0) ? value.floorsCleared : 0,
+    floorsWithoutFight: isInt(value.floorsWithoutFight, 0) ? value.floorsWithoutFight : 0,
+    maxGoldHeld: isInt(value.maxGoldHeld, 0) ? value.maxGoldHeld : gold,
+    bossesSlain: isInt(value.bossesSlain, 0) ? value.bossesSlain : 0,
+  };
+}
+
+/**
+ * v5 saves predate classes/relics and the extra run counters. Add neutral
+ * defaults so an in-progress run still resumes; best results and unlocks live
+ * in their own keys and are untouched.
+ */
+function migrateLegacyState(value: unknown): unknown {
+  if (!isRecord(value)) return value;
+  const player = isRecord(value.player) ? value.player : {};
+  const gold = isInt(player.gold, 0) ? player.gold : 0;
+  return {
+    ...value,
+    version: SAVE_VERSION,
+    classId: 'adventurer',
+    relics: [],
+    relicPool: [...FREE_RELICS],
+    relicChoice: null,
+    bossFightLow: false,
+    stats: migrateLegacyStats(value.stats, gold),
+    floorStartStats: migrateLegacyStats(value.floorStartStats, 0),
+  };
+}
+
+/** Parses a saved-run envelope; returns null for missing, corrupt or older saves. */
 export function decodeRun(raw: string | null): GameState | null {
   if (!raw) return null;
 
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed) || parsed.version !== SAVE_VERSION) return null;
-    return isGameState(parsed.state) ? parsed.state : null;
+    if (!isRecord(parsed)) return null;
+    if (parsed.version === SAVE_VERSION) {
+      return isGameState(parsed.state) ? parsed.state : null;
+    }
+    if (parsed.version === 5) {
+      const migrated = migrateLegacyState(parsed.state);
+      return isGameState(migrated) ? migrated : null;
+    }
+    return null;
   } catch {
     return null;
   }

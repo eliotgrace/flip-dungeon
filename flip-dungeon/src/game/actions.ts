@@ -1,7 +1,12 @@
 import {
+  CLASSES,
   CLEAR_BONUS_GOLD,
   FINAL_FLOOR,
+  FREE_RELICS,
   ITEM_RULES,
+  RELIC_CHOICE_FLOORS,
+  RELICS,
+  RELIC_OFFER_COUNT,
   SAVE_VERSION,
   SCROLL_RADIUS,
   SHOP,
@@ -9,7 +14,6 @@ import {
   hasShopAfter,
   hasShopLater,
   scaleGold,
-  scrollCarryCap,
   startingPlayer,
 } from '../config';
 import {
@@ -22,6 +26,19 @@ import {
 } from './board';
 import { generateFloor } from './generate';
 import {
+  applyRelicNow,
+  applyStartingRelics,
+  bossDamageFor,
+  floorStartShield,
+  hasRelic,
+  potionHealFor,
+  relicMonsterPowerBonus,
+  scrollCapFor,
+  shieldCapFor,
+  xpGainFor,
+} from './loadout';
+import { relicOffersFor } from './meta';
+import {
   dragonIsAwake,
   grantXp,
   isFloorCleared,
@@ -29,11 +46,14 @@ import {
   shopOffer,
   shopOfferBlockReason,
 } from './progression';
+import { mulberry32 } from './rng';
 import type {
+  ClassId,
   Difficulty,
   GameEvent,
   GameState,
   Player,
+  RelicId,
   RunStats,
   ShopOfferId,
   Status,
@@ -52,12 +72,49 @@ function noop(state: GameState): ActionResult {
   return { state, events: NO_EVENTS };
 }
 
+function addGold(player: Player, stats: RunStats, amount: number): void {
+  player.gold += amount;
+  stats.goldEarned += amount;
+  stats.maxGoldHeld = Math.max(stats.maxGoldHeld, player.gold);
+}
+
 function isPlayable(status: Status): boolean {
   return status === 'playing' || status === 'awaitingFirstTap';
 }
 
 function isInside(state: GameState, index: number): boolean {
   return Number.isInteger(index) && index >= 0 && index < state.tiles.length;
+}
+
+export interface RunLoadout {
+  classId: ClassId;
+  relics: RelicId[];
+  relicPool: RelicId[];
+}
+
+export interface CreateRunOptions {
+  classId?: ClassId;
+  relics?: RelicId[];
+  relicPool?: RelicId[];
+}
+
+const DEFAULT_LOADOUT: RunLoadout = {
+  classId: 'adventurer',
+  relics: [],
+  relicPool: [...FREE_RELICS],
+};
+
+function emptyStats(startGold = 0): RunStats {
+  return {
+    monstersSlain: 0,
+    goldEarned: 0,
+    goldSpent: 0,
+    tilesRevealed: 0,
+    floorsCleared: 0,
+    floorsWithoutFight: 0,
+    maxGoldHeld: startGold,
+    bossesSlain: 0,
+  };
 }
 
 /** A fresh floor. Tiles are blank placeholders until the first tap generates the board. */
@@ -68,8 +125,14 @@ export function createFloorState(
   stats: RunStats,
   difficulty: Difficulty,
   maxHpBought = 0,
+  loadout: RunLoadout = DEFAULT_LOADOUT,
 ): GameState {
   const config = getFloorConfigForDifficulty(difficulty, floor);
+  const floorPlayer = { ...player };
+  const gainedShield = floorStartShield(floorPlayer, loadout.relics);
+  if (gainedShield > 0) {
+    floorPlayer.shield = Math.min(shieldCapFor(loadout.classId), floorPlayer.shield + gainedShield);
+  }
 
   return {
     version: SAVE_VERSION,
@@ -79,12 +142,17 @@ export function createFloorState(
     width: config.cols,
     height: config.rows,
     tiles: blankTiles(config.cols * config.rows),
-    player: { ...player },
+    player: floorPlayer,
     status: 'awaitingFirstTap',
     stats: { ...stats },
     floorStartStats: { ...stats },
     shopBought: [],
     maxHpBought,
+    classId: loadout.classId,
+    relics: [...loadout.relics],
+    relicPool: [...loadout.relicPool],
+    relicChoice: null,
+    bossFightLow: false,
     resultRecorded: false,
   };
 }
@@ -93,34 +161,66 @@ export function createRun(
   runSeed: number,
   floor = 1,
   difficulty: Difficulty = 'normal',
+  options: CreateRunOptions = {},
 ): GameState {
-  return createFloorState(
-    runSeed,
-    floor,
-    startingPlayer(difficulty),
-    {
-      monstersSlain: 0,
-      goldEarned: 0,
-      goldSpent: 0,
-      tilesRevealed: 0,
-    },
-    difficulty,
-  );
+  const classId = options.classId ?? 'adventurer';
+  const relics = [...(options.relics ?? [])];
+  const relicPool = [...(options.relicPool ?? FREE_RELICS)];
+  const player = applyStartingRelics(startingPlayer(difficulty, classId), relics, difficulty);
+
+  return createFloorState(runSeed, floor, player, emptyStats(player.gold), difficulty, 0, {
+    classId,
+    relics,
+    relicPool,
+  });
 }
 
 /** Generates the floor around the first tap, preserving flags placed before it. */
 function generateInto(state: GameState, startIndex: number): GameState {
-  const generated = generateFloor(state.runSeed, state.floor, startIndex, state.difficulty);
+  const generated = generateFloor(
+    state.runSeed,
+    state.floor,
+    startIndex,
+    state.difficulty,
+    state.classId,
+    state.relics,
+  );
   const tiles = generated.tiles.map((tile, tileIndex) => {
     const mark = state.tiles[tileIndex]?.mark ?? null;
     return mark === null ? tile : { ...tile, mark };
   });
+
+  let bonusRevealed = 0;
+  if (hasRelic(state.relics, 'treasureMap')) {
+    const stairs = tiles.find((tile) => tile.content.kind === 'stairs');
+    if (stairs && !stairs.revealed) {
+      stairs.revealed = true;
+      stairs.mark = null;
+      bonusRevealed += 1;
+    }
+  }
+  if (hasRelic(state.relics, 'seersMonocle')) {
+    const monsters = tiles
+      .map((tile, index) => ({ tile, index }))
+      .filter(({ tile }) => tile.content.kind === 'monster' && !tile.revealed);
+    if (monsters.length > 0) {
+      const rng = mulberry32((state.runSeed ^ Math.imul(state.floor + 1, 0x85ebca6b)) >>> 0);
+      const pick = monsters[Math.floor(rng() * monsters.length)]!;
+      pick.tile.revealed = true;
+      pick.tile.mark = null;
+      bonusRevealed += 1;
+    }
+  }
 
   return {
     ...state,
     width: generated.width,
     height: generated.height,
     tiles,
+    stats: {
+      ...state.stats,
+      tilesRevealed: state.stats.tilesRevealed + bonusRevealed,
+    },
     status: 'playing',
   };
 }
@@ -187,7 +287,13 @@ export function reveal(state: GameState, index: number): ActionResult {
       tile.content.monster === 'hydraBody' ||
       (tile.content.monster === 'dragon' && tile.content.bossMaxHp !== undefined)
     ) {
-      return { state: nextState, events };
+      return {
+        state: {
+          ...nextState,
+          bossFightLow: nextState.bossFightLow || nextState.player.hp < nextState.player.maxHp / 2,
+        },
+        events,
+      };
     }
     return fight(nextState, index, events);
   }
@@ -203,6 +309,7 @@ function applyAwakeDamage(
   const shield = Math.max(0, state.player.shield - absorbed);
   const hp = Math.max(0, state.player.hp - damage);
   const events: GameEvent[] = [{ type: 'awakeDamage', amount: tilesRevealed, absorbed, damage }];
+  const bossFightLow = state.bossFightLow || hp < state.player.maxHp / 2;
 
   if (hp <= 0) {
     events.push({ type: 'died' });
@@ -210,6 +317,7 @@ function applyAwakeDamage(
       state: {
         ...state,
         player: { ...state.player, hp: 0, shield },
+        bossFightLow,
         status: 'dead',
         causeOfDeath: 'dragon',
       },
@@ -217,7 +325,10 @@ function applyAwakeDamage(
     };
   }
 
-  return { state: { ...state, player: { ...state.player, hp, shield } }, events };
+  return {
+    state: { ...state, player: { ...state.player, hp, shield }, bossFightLow },
+    events,
+  };
 }
 
 /**
@@ -237,20 +348,32 @@ function fight(state: GameState, index: number, prefix: GameEvent[]): ActionResu
     return bossExchange(state, tiles, index, prefix);
   }
 
+  const isBoss = monster.monster === 'dragon' || monster.monster === 'hydraBody';
   // Hydra heads grow after each sibling dies, so use the current live power.
   const attackPower =
     monster.monster === 'hydraHead'
-      ? currentMonsterPower(state.tiles, 'hydraHead', state.difficulty)
+      ? currentMonsterPower(
+          state.tiles,
+          'hydraHead',
+          state.difficulty,
+          relicMonsterPowerBonus(state.relics),
+        )
       : monster.power;
   const { absorbed, damage } = resolveDamage(attackPower, state.player.shield);
   tile.content = { ...monster, alive: false };
 
   const shield = state.player.shield - absorbed;
   const hp = Math.max(0, state.player.hp - damage);
-  const stats: RunStats = { ...state.stats, monstersSlain: state.stats.monstersSlain + 1 };
+  const gainedXp = xpGainFor(monster.power, state.classId, state.relics);
+  const stats: RunStats = {
+    ...state.stats,
+    monstersSlain: state.stats.monstersSlain + 1,
+    bossesSlain: state.stats.bossesSlain + (isBoss ? 1 : 0),
+  };
+  const bossFightLow = state.bossFightLow || (isBoss && hp < state.player.maxHp / 2);
   const events: GameEvent[] = [
     ...prefix,
-    { type: 'fought', index, monster: monster.monster, damage, absorbed, xp: monster.power },
+    { type: 'fought', index, monster: monster.monster, damage, absorbed, xp: gainedXp },
   ];
 
   if (monster.monster === 'hydraHead') {
@@ -285,6 +408,7 @@ function fight(state: GameState, index: number, prefix: GameEvent[]): ActionResu
         tiles,
         player: { ...state.player, hp: 0, shield },
         stats,
+        bossFightLow,
         status: 'dead',
         causeOfDeath: monster.monster,
       },
@@ -292,17 +416,23 @@ function fight(state: GameState, index: number, prefix: GameEvent[]): ActionResu
     };
   }
 
-  const xpResult = grantXp({ ...state.player, hp, shield }, monster.power, state.difficulty);
+  const healOnKill = hasRelic(state.relics, 'vampireFang')
+    ? (RELICS.vampireFang.healOnKill ?? 0)
+    : 0;
+  const healedHp = healOnKill > 0 ? Math.min(state.player.maxHp, hp + healOnKill) : hp;
+  const xpResult = grantXp({ ...state.player, hp: healedHp, shield }, gainedXp, state.difficulty, {
+    levelUpHealBonus: CLASSES[state.classId].levelUpHealBonus ?? 0,
+  });
   for (const level of xpResult.levels) events.push({ type: 'levelUp', level });
 
   // The final floor's boss leaves the victory chest behind (§2.9).
-  if (monster.monster === 'dragon' || monster.monster === 'hydraBody') {
+  if (isBoss) {
     tile.content = { kind: 'item', item: 'chest', collected: false };
     events.push({ type: 'chestAppeared', index });
   }
 
   return {
-    state: { ...state, tiles, player: xpResult.player, stats },
+    state: { ...state, tiles, player: xpResult.player, stats, bossFightLow },
     events,
   };
 }
@@ -322,7 +452,8 @@ function bossExchange(
 
   const monster = tile.content;
   const bossMaxHp = monster.bossMaxHp ?? 0;
-  const bossHp = Math.max(0, (monster.bossHp ?? bossMaxHp) - state.player.level);
+  const bossDamage = bossDamageFor(state);
+  const bossHp = Math.max(0, (monster.bossHp ?? bossMaxHp) - bossDamage);
   const killed = bossHp <= 0;
   const player: Player = { ...state.player };
   const events: GameEvent[] = [...prefix];
@@ -331,6 +462,8 @@ function bossExchange(
   const damage = result.damage;
   player.shield = Math.max(0, player.shield - absorbed);
   player.hp = Math.max(0, player.hp - damage);
+  const bossFightLow = state.bossFightLow || player.hp < player.maxHp / 2;
+  const gainedXp = killed ? xpGainFor(monster.power, state.classId, state.relics) : 0;
 
   tile.content = { ...monster, bossHp, alive: !killed };
   events.push({
@@ -339,12 +472,20 @@ function bossExchange(
     monster: monster.monster,
     damage,
     absorbed,
-    xp: killed ? monster.power : 0,
-    bossDamage: state.player.level,
+    xp: gainedXp,
+    bossDamage,
     bossHp,
     bossMaxHp,
     killed,
   });
+
+  const stats: RunStats = killed
+    ? {
+        ...state.stats,
+        monstersSlain: state.stats.monstersSlain + 1,
+        bossesSlain: state.stats.bossesSlain + 1,
+      }
+    : state.stats;
 
   if (player.hp <= 0) {
     events.push({ type: 'died' });
@@ -353,6 +494,8 @@ function bossExchange(
         ...state,
         tiles,
         player: { ...player, hp: 0 },
+        stats,
+        bossFightLow,
         status: 'dead',
         causeOfDeath: monster.monster,
       },
@@ -360,14 +503,18 @@ function bossExchange(
     };
   }
 
-  let stats = state.stats;
   if (killed) {
-    stats = { ...stats, monstersSlain: stats.monstersSlain + 1 };
-    if (monster.monster === 'dragon' || monster.monster === 'hydraBody') {
-      tile.content = { kind: 'item', item: 'chest', collected: false };
-      events.push({ type: 'chestAppeared', index });
+    const healOnKill = hasRelic(state.relics, 'vampireFang')
+      ? (RELICS.vampireFang.healOnKill ?? 0)
+      : 0;
+    if (healOnKill > 0) {
+      player.hp = Math.min(player.maxHp, player.hp + healOnKill);
     }
-    const xpResult = grantXp(player, monster.power, state.difficulty);
+    tile.content = { kind: 'item', item: 'chest', collected: false };
+    events.push({ type: 'chestAppeared', index });
+    const xpResult = grantXp(player, gainedXp, state.difficulty, {
+      levelUpHealBonus: CLASSES[state.classId].levelUpHealBonus ?? 0,
+    });
     player.hp = xpResult.player.hp;
     player.maxHp = xpResult.player.maxHp;
     player.xp = xpResult.player.xp;
@@ -375,7 +522,7 @@ function bossExchange(
     for (const level of xpResult.levels) events.push({ type: 'levelUp', level });
   }
 
-  return { state: { ...state, tiles, player, stats }, events };
+  return { state: { ...state, tiles, player, stats, bossFightLow }, events };
 }
 
 /** Picks up a revealed item and applies its effect (§2.4). */
@@ -402,30 +549,32 @@ export function collect(state: GameState, index: number): ActionResult {
   let status: Status = state.status;
 
   switch (item.item) {
-    case 'gold':
-      amount = item.amount ?? 0;
-      player.gold += amount;
-      stats.goldEarned += amount;
+    case 'gold': {
+      const lucky = hasRelic(state.relics, 'luckyCoin') ? (RELICS.luckyCoin.goldPerPile ?? 0) : 0;
+      amount = (item.amount ?? 0) + lucky;
+      addGold(player, stats, amount);
       break;
+    }
     case 'potion':
-      player.hp = Math.min(player.maxHp, player.hp + ITEM_RULES.potionHeal);
+      player.hp = Math.min(player.maxHp, player.hp + potionHealFor(state.classId, state.relics));
       break;
     case 'shield':
-      if (player.shield >= ITEM_RULES.shieldMax) {
-        amount = scaleGold(ITEM_RULES.shieldOverflowGold, state.difficulty);
-        player.gold += amount;
-        stats.goldEarned += amount;
+      if (player.shield >= shieldCapFor(state.classId)) {
+        amount = scaleGold(ITEM_RULES.shieldOverflowGold, state.difficulty, state.classId);
+        addGold(player, stats, amount);
       } else {
-        player.shield = Math.min(ITEM_RULES.shieldMax, player.shield + ITEM_RULES.shieldPerItem);
+        player.shield = Math.min(
+          shieldCapFor(state.classId),
+          player.shield + ITEM_RULES.shieldPerItem,
+        );
       }
       break;
     case 'scroll':
-      if (player.scrolls >= scrollCarryCap(state.difficulty)) {
+      if (player.scrolls >= scrollCapFor(state.difficulty, state.relics)) {
         // A scroll at the cap is only worth picking up if gold still has a use.
         if (!hasShopLater(state.difficulty, state.floor)) return noop(state);
         amount = 2;
-        player.gold += amount;
-        stats.goldEarned += amount;
+        addGold(player, stats, amount);
       } else {
         player.scrolls += 1;
       }
@@ -522,12 +671,24 @@ export function descend(state: GameState): ActionResult {
   if (!stairsRevealed || state.floor >= FINAL_FLOOR) return noop(state);
 
   const cleared = isFloorCleared(state.tiles);
+  const noFight = state.stats.monstersSlain === state.floorStartStats.monstersSlain;
   const bonus =
-    cleared && hasShopLater(state.difficulty, state.floor)
-      ? scaleGold(CLEAR_BONUS_GOLD, state.difficulty)
+    cleared && hasShopLater(state.difficulty, state.floor) && !hasRelic(state.relics, 'treasureMap')
+      ? scaleGold(CLEAR_BONUS_GOLD, state.difficulty, state.classId)
       : 0;
   const player: Player = { ...state.player, gold: state.player.gold + bonus };
-  const stats: RunStats = { ...state.stats, goldEarned: state.stats.goldEarned + bonus };
+  const stats: RunStats = {
+    ...state.stats,
+    goldEarned: state.stats.goldEarned + bonus,
+    floorsCleared: state.stats.floorsCleared + (cleared ? 1 : 0),
+    floorsWithoutFight: state.stats.floorsWithoutFight + (noFight ? 1 : 0),
+    maxGoldHeld: Math.max(state.stats.maxGoldHeld, player.gold),
+  };
+
+  const offers = RELIC_CHOICE_FLOORS.includes(state.floor)
+    ? relicOffersFor(state.runSeed, state.floor, state.relicPool, state.relics, RELIC_OFFER_COUNT)
+    : [];
+  const relicChoice = offers.length > 0 ? { floor: state.floor, offers } : null;
 
   const events: GameEvent[] = [];
   if (cleared) events.push({ type: 'floorCleared' });
@@ -540,14 +701,37 @@ export function descend(state: GameState): ActionResult {
       stats,
       status: 'shop',
       shopBought: [],
+      relicChoice,
     },
     events,
+  };
+}
+
+/** Resolves the floor 3/6 relic offer; `null` skips it. */
+export function chooseRelic(state: GameState, relicId: RelicId | null): ActionResult {
+  if (state.status !== 'shop' || state.relicChoice === null) return noop(state);
+  if (relicId !== null && !state.relicChoice.offers.includes(relicId)) return noop(state);
+
+  if (relicId === null) {
+    return {
+      state: { ...state, relicChoice: null },
+      events: [{ type: 'relicChosen', relic: null }],
+    };
+  }
+  if (state.relics.includes(relicId)) return noop(state);
+
+  const relics = [...state.relics, relicId];
+  const player = applyRelicNow(state.player, relicId, state.difficulty, relics);
+  return {
+    state: { ...state, player, relics, relicChoice: null },
+    events: [{ type: 'relicChosen', relic: relicId }],
   };
 }
 
 /** Leaves the between-floor shop and starts the next floor (§2.6). */
 export function leaveShop(state: GameState): ActionResult {
   if (state.status !== 'shop' || state.floor >= FINAL_FLOOR) return noop(state);
+  if (state.relicChoice !== null) return noop(state);
 
   const next = createFloorState(
     state.runSeed,
@@ -556,6 +740,7 @@ export function leaveShop(state: GameState): ActionResult {
     state.stats,
     state.difficulty,
     state.maxHpBought,
+    { classId: state.classId, relics: state.relics, relicPool: state.relicPool },
   );
   return { state: next, events: [{ type: 'descended', floor: next.floor }] };
 }
@@ -565,7 +750,13 @@ export function buy(state: GameState, offerId: ShopOfferId): ActionResult {
   if (state.status !== 'shop') return noop(state);
   if (!hasShopAfter(state.difficulty, state.floor)) return noop(state);
 
-  const offer = shopOffer(offerId, state.difficulty, state.maxHpBought);
+  const offer = shopOffer(
+    offerId,
+    state.difficulty,
+    state.maxHpBought,
+    state.classId,
+    state.relics,
+  );
   if (!offer || shopOfferBlockReason(state, offer) !== null) {
     return noop(state);
   }
@@ -574,13 +765,13 @@ export function buy(state: GameState, offerId: ShopOfferId): ActionResult {
 
   switch (offerId) {
     case 'potion':
-      player.hp = Math.min(player.maxHp, player.hp + SHOP.potionHeal);
+      player.hp = Math.min(player.maxHp, player.hp + potionHealFor(state.classId, state.relics));
       break;
     case 'scroll':
       player.scrolls += 1;
       break;
     case 'shield':
-      player.shield = Math.min(ITEM_RULES.shieldMax, player.shield + SHOP.shieldAmount);
+      player.shield = Math.min(shieldCapFor(state.classId), player.shield + SHOP.shieldAmount);
       break;
     case 'maxHp':
       player.maxHp += SHOP.maxHpAmount;

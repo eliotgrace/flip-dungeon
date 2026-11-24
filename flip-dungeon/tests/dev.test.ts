@@ -103,6 +103,10 @@ describe('createDevRun', () => {
       goldEarned: 0,
       goldSpent: 0,
       tilesRevealed: 0,
+      floorsCleared: 0,
+      floorsWithoutFight: 0,
+      maxGoldHeld: 0,
+      bossesSlain: 0,
     });
   });
 

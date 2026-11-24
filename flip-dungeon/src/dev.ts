@@ -9,7 +9,7 @@ import {
   startingPlayer,
 } from './config';
 import { createFloorState, createRun } from './game/actions';
-import type { Difficulty, GameState, Player } from './game/types';
+import type { ClassId, Difficulty, GameState, Player, RelicId } from './game/types';
 
 /**
  * Dev-only shortcuts, read from the URL in dev (`?seed=123&floor=5`) and
@@ -20,6 +20,7 @@ export interface DevStartOptions {
   floor?: number;
   difficulty?: Difficulty;
   unlockAll?: boolean;
+  gems?: number;
 }
 
 function isDifficulty(value: string): value is Difficulty {
@@ -49,6 +50,12 @@ export function readDevOptions(search: string): DevStartOptions | null {
 
   if (params.get('unlockAll') === '1') options.unlockAll = true;
 
+  const rawGems = params.get('gems');
+  if (rawGems !== null && /^\d+$/.test(rawGems)) {
+    const gems = Number(rawGems);
+    if (Number.isSafeInteger(gems)) options.gems = gems;
+  }
+
   return Object.keys(options).length === 0 ? null : options;
 }
 
@@ -75,17 +82,25 @@ export function devPlayerForFloor(floor: number, difficulty: Difficulty = 'norma
   };
 }
 
+export interface DevLoadout {
+  classId: ClassId;
+  relicPool: RelicId[];
+}
+
 /** Starts a run from the dev options (falling back to a random seed). */
 export function createDevRun(
   options: DevStartOptions,
   fallbackSeed: number,
   fallbackDifficulty: Difficulty = 'normal',
+  loadout?: DevLoadout,
 ): GameState {
   const seed = options.seed ?? fallbackSeed;
   const floor = options.floor ?? 1;
   const difficulty = options.difficulty ?? fallbackDifficulty;
+  const classId = loadout?.classId ?? 'adventurer';
+  const relicPool = loadout?.relicPool ?? [];
 
-  if (floor === 1) return createRun(seed, 1, difficulty);
+  if (floor === 1) return createRun(seed, 1, difficulty, { classId, relicPool });
 
   return createFloorState(
     seed,
@@ -96,7 +111,13 @@ export function createDevRun(
       goldEarned: 0,
       goldSpent: 0,
       tilesRevealed: 0,
+      floorsCleared: 0,
+      floorsWithoutFight: 0,
+      maxGoldHeld: 0,
+      bossesSlain: 0,
     },
     difficulty,
+    0,
+    { classId, relics: [], relicPool },
   );
 }

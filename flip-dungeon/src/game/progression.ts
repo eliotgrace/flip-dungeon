@@ -5,9 +5,18 @@ import {
   XP_PER_LEVEL,
   levelUpHeal,
   scaledShopPrice,
-  scrollCarryCap,
 } from '../config';
-import type { Difficulty, GameState, Player, RunStats, ShopOfferId, Tile } from './types';
+import { potionHealFor, scrollCapFor, shieldCapFor, shopPotionPriceFor } from './loadout';
+import type {
+  ClassId,
+  Difficulty,
+  GameState,
+  Player,
+  RelicId,
+  RunStats,
+  ShopOfferId,
+  Tile,
+} from './types';
 
 /** XP required to go from `level` to `level + 1` (§2.7). */
 export function xpForNextLevel(level: number): number {
@@ -37,12 +46,18 @@ export interface XpResult {
  * Adds XP, carrying the remainder over and levelling up as often as the total
  * allows. Each level grants +2 max HP and heals the difficulty's level-up heal.
  */
-export function grantXp(player: Player, amount: number, difficulty: Difficulty): XpResult {
-  let xp = player.xp + amount;
+export function grantXp(
+  player: Player,
+  amount: number,
+  difficulty: Difficulty,
+  options: { xpMultiplier?: number; levelUpHealBonus?: number } = {},
+): XpResult {
+  const gained = Math.max(0, Math.round(amount * (options.xpMultiplier ?? 1)));
+  let xp = player.xp + gained;
   let level = player.level;
   let maxHp = player.maxHp;
   const levels: number[] = [];
-  const heal = levelUpHeal(difficulty);
+  const heal = levelUpHeal(difficulty) + (options.levelUpHealBonus ?? 0);
 
   while (xp >= xpForNextLevel(level)) {
     xp -= xpForNextLevel(level);
@@ -107,21 +122,35 @@ export const SHOP_OFFERS: readonly ShopOffer[] = [
  * Shop offers with the selected difficulty's price multiplier applied. Each
  * Max HP purchase already made this run adds a flat step to the next price.
  */
-export function shopOffersFor(difficulty: Difficulty, maxHpBought = 0): ShopOffer[] {
-  return SHOP_OFFERS.map((offer) => ({
-    ...offer,
-    price:
-      scaledShopPrice(offer.price, difficulty) +
-      (offer.id === 'maxHp' ? maxHpBought * SHOP.maxHpPriceStep : 0),
-  }));
+export function shopOffersFor(
+  difficulty: Difficulty,
+  maxHpBought = 0,
+  classId: ClassId = 'adventurer',
+  relics: readonly RelicId[] = [],
+): ShopOffer[] {
+  const potionHeal = potionHealFor(classId, relics);
+  return SHOP_OFFERS.map((offer) => {
+    const price =
+      offer.id === 'potion'
+        ? shopPotionPriceFor(difficulty, classId, relics)
+        : scaledShopPrice(offer.price, difficulty) +
+          (offer.id === 'maxHp' ? maxHpBought * SHOP.maxHpPriceStep : 0);
+    return {
+      ...offer,
+      description: offer.id === 'potion' ? `Heal ${potionHeal} HP now` : offer.description,
+      price,
+    };
+  });
 }
 
 export function shopOffer(
   id: ShopOfferId,
   difficulty: Difficulty,
   maxHpBought = 0,
+  classId: ClassId = 'adventurer',
+  relics: readonly RelicId[] = [],
 ): ShopOffer | undefined {
-  return shopOffersFor(difficulty, maxHpBought).find((offer) => offer.id === id);
+  return shopOffersFor(difficulty, maxHpBought, classId, relics).find((offer) => offer.id === id);
 }
 
 /** Hard mode: the revealed, living Dragon burns 1 HP from every other reveal. */
@@ -143,8 +172,13 @@ export function shopOfferBlockReason(state: GameState, offer: ShopOffer): ShopBl
   if (state.shopBought.includes(offer.id)) return 'bought';
   if (state.player.gold < offer.price) return 'gold';
   if (offer.id === 'potion' && state.player.hp >= state.player.maxHp) return 'full-hp';
-  if (offer.id === 'shield' && state.player.shield >= ITEM_RULES.shieldMax) return 'shield-full';
-  if (offer.id === 'scroll' && state.player.scrolls >= scrollCarryCap(state.difficulty)) {
+  if (offer.id === 'shield' && state.player.shield >= shieldCapFor(state.classId)) {
+    return 'shield-full';
+  }
+  if (
+    offer.id === 'scroll' &&
+    state.player.scrolls >= scrollCapFor(state.difficulty, state.relics)
+  ) {
     return 'scroll-cap';
   }
   return null;
@@ -157,5 +191,9 @@ export function floorGains(state: GameState): RunStats {
     goldEarned: state.stats.goldEarned - state.floorStartStats.goldEarned,
     goldSpent: state.stats.goldSpent - state.floorStartStats.goldSpent,
     tilesRevealed: state.stats.tilesRevealed - state.floorStartStats.tilesRevealed,
+    floorsCleared: state.stats.floorsCleared - state.floorStartStats.floorsCleared,
+    floorsWithoutFight: state.stats.floorsWithoutFight - state.floorStartStats.floorsWithoutFight,
+    maxGoldHeld: state.stats.maxGoldHeld,
+    bossesSlain: state.stats.bossesSlain - state.floorStartStats.bossesSlain,
   };
 }

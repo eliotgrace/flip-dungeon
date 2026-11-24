@@ -10,9 +10,14 @@ import {
   SHOP,
   getFloorConfig,
   scaleGold,
+  scrollCarryCap,
+  shieldMaxFor,
 } from '../src/config';
 import {
   buy,
+  chooseRelic,
+  collect,
+  createFloorState,
   createRun,
   descend,
   leaveShop,
@@ -20,6 +25,7 @@ import {
   setMark,
   useScroll,
 } from '../src/game/actions';
+import { generateFloor } from '../src/game/generate';
 import { blankTiles, currentMonsterPower, getArea, getNeighbours } from '../src/game/board';
 import type {
   Difficulty,
@@ -28,6 +34,7 @@ import type {
   ItemId,
   MonsterId,
   Player,
+  RelicId,
   Tile,
   TileContent,
 } from '../src/game/types';
@@ -69,7 +76,16 @@ function customState(
   player: Partial<Player> = {},
   difficulty: Difficulty = 'easy',
 ): GameState {
-  const stats = { monstersSlain: 0, goldEarned: 0, goldSpent: 0, tilesRevealed: 0 };
+  const stats = {
+    monstersSlain: 0,
+    goldEarned: 0,
+    goldSpent: 0,
+    tilesRevealed: 0,
+    floorsCleared: 0,
+    floorsWithoutFight: 0,
+    maxGoldHeld: 0,
+    bossesSlain: 0,
+  };
   return {
     version: SAVE_VERSION,
     difficulty,
@@ -84,6 +100,11 @@ function customState(
     floorStartStats: { ...stats },
     shopBought: [],
     maxHpBought: 0,
+    classId: 'adventurer',
+    relics: [],
+    relicPool: [],
+    relicChoice: null,
+    bossFightLow: false,
     resultRecorded: false,
   };
 }
@@ -112,6 +133,10 @@ describe('createRun', () => {
       goldEarned: 0,
       goldSpent: 0,
       tilesRevealed: 0,
+      floorsCleared: 0,
+      floorsWithoutFight: 0,
+      maxGoldHeld: 0,
+      bossesSlain: 0,
     });
     expect(state.floorStartStats).toEqual(state.stats);
     expect(state.shopBought).toEqual([]);
@@ -578,7 +603,7 @@ describe('descend', () => {
     expect(descend(hiddenStairs).state).toBe(hiddenStairs);
   });
 
-  it('opens the shop, keeping the floor and the run stats', () => {
+  it('opens the shop, keeping the floor and tracking a fight-free floor', () => {
     const base = playing(72);
     const prepared = revealStairs(base);
 
@@ -587,7 +612,10 @@ describe('descend', () => {
     expect(after.floor).toBe(1);
     expect(after.status).toBe('shop');
     expect(after.player).toEqual(prepared.player);
-    expect(after.stats).toEqual(prepared.stats);
+    expect(after.stats).toEqual({
+      ...prepared.stats,
+      floorsWithoutFight: prepared.stats.floorsWithoutFight + 1,
+    });
     expect(after.shopBought).toEqual([]);
     expect(events).toContainEqual({ type: 'shopOpened', floor: 1 });
   });
@@ -600,7 +628,10 @@ describe('descend', () => {
     expect(next.floor).toBe(2);
     expect(next.status).toBe('awaitingFirstTap');
     expect(next.player).toEqual(base.player);
-    expect(next.stats).toEqual(base.stats);
+    expect(next.stats).toEqual({
+      ...base.stats,
+      floorsWithoutFight: base.stats.floorsWithoutFight + 1,
+    });
     expect(next.floorStartStats).toEqual(next.stats);
     expect(next.shopBought).toEqual([]);
     expect(events).toContainEqual({ type: 'descended', floor: 2 });
@@ -677,9 +708,10 @@ describe('descend', () => {
       expect(state.status).toBe('playing');
       state = revealStairs(state);
 
-      const shop = descend(state).state;
+      let shop = descend(state).state;
       expect(shop.status).toBe('shop');
       expect(shop.floor).toBe(floor);
+      if (shop.relicChoice) shop = chooseRelic(shop, null).state;
 
       state = leaveShop(shop).state;
       expect(state.floor).toBe(floor + 1);
@@ -1244,5 +1276,185 @@ describe('difficulty effects', () => {
     const { state: after } = descend({ ...base, tiles });
     expect(after.player.gold).toBe(base.player.gold + scaleGold(CLEAR_BONUS_GOLD, 'hard'));
     expect(after.player.gold).toBe(base.player.gold + 2);
+  });
+});
+
+describe('classes and relics', () => {
+  it('applies Iron Skin and Miser’s Pouch at floor start', () => {
+    const iron = createRun(3, 1, 'normal', { relics: ['ironSkin'] });
+    expect(iron.player.shield).toBe(2);
+
+    const base = createRun(3);
+    const rich = createFloorState(3, 1, { ...base.player, gold: 30 }, base.stats, 'normal', 0, {
+      classId: 'adventurer',
+      relics: ['misersPouch'],
+      relicPool: [],
+    });
+    expect(rich.player.shield).toBe(3);
+  });
+
+  it('heals with Vampire Fang and tracks the kill', () => {
+    const state = {
+      ...customState(
+        [
+          {
+            content: { kind: 'monster', monster: 'rat', power: 0, alive: true },
+            revealed: false,
+            mark: null,
+            adjacentPower: 0,
+          },
+        ],
+        1,
+        1,
+        { hp: 5, maxHp: 10 },
+        'easy',
+      ),
+      relics: ['vampireFang'] as RelicId[],
+    };
+
+    const result = reveal(state, 0);
+    expect(result.state.player.hp).toBe(6);
+    expect(result.state.stats.monstersSlain).toBe(1);
+  });
+
+  it('adds Lucky Coin gold and records the gold high-water mark', () => {
+    const state = {
+      ...customState(
+        [
+          {
+            content: { kind: 'item', item: 'gold', amount: 2, collected: false },
+            revealed: true,
+            mark: null,
+            adjacentPower: 0,
+          },
+        ],
+        1,
+        1,
+        {},
+        'easy',
+      ),
+      relics: ['luckyCoin'] as RelicId[],
+    };
+
+    const result = collect(state, 0);
+    expect(result.state.player.gold).toBe(3);
+    expect(result.state.stats.goldEarned).toBe(3);
+    expect(result.state.stats.maxGoldHeld).toBe(3);
+  });
+
+  it('uses the Scholar and Glass Sword modifiers', () => {
+    const scholar = {
+      ...customState(
+        [
+          {
+            content: { kind: 'monster', monster: 'goblin', power: 4, alive: true },
+            revealed: false,
+            mark: null,
+            adjacentPower: 0,
+          },
+        ],
+        1,
+        1,
+        { hp: 30, maxHp: 30 },
+        'easy',
+      ),
+      relics: ['scholarsQuill'] as RelicId[],
+    };
+    expect(reveal(scholar, 0).state.player.level).toBe(2);
+
+    const bossState = {
+      ...customState(
+        [
+          {
+            content: {
+              kind: 'monster',
+              monster: 'dragon',
+              power: 6,
+              alive: true,
+              bossHp: 10,
+              bossMaxHp: 10,
+            },
+            revealed: true,
+            mark: null,
+            adjacentPower: 0,
+          },
+        ],
+        1,
+        1,
+        { hp: 30, maxHp: 30, level: 5, shield: 0 },
+        'normal',
+      ),
+      relics: ['glassSword'] as RelicId[],
+    };
+    const boss = reveal(bossState, 0);
+    expect(boss.events).toContainEqual(expect.objectContaining({ type: 'fought', bossDamage: 8 }));
+  });
+
+  it('reveals a monster with Seer and stairs with Treasure Map', () => {
+    const seer = createRun(9, 1, 'normal', { relics: ['seersMonocle'] });
+    const seerAfter = reveal(seer, 20).state;
+    expect(
+      seerAfter.tiles.some(
+        (tile) => tile.content.kind === 'monster' && tile.revealed && tile.content.alive,
+      ),
+    ).toBe(true);
+
+    const map = createRun(9, 1, 'normal', { relics: ['treasureMap'] });
+    const mapAfter = reveal(map, 20).state;
+    expect(mapAfter.tiles.some((tile) => tile.content.kind === 'stairs' && tile.revealed)).toBe(
+      true,
+    );
+  });
+
+  it('raises the scroll cap and scroll count with Bandolier', () => {
+    const state = createRun(4, 1, 'easy', { relics: ['bandolier'] });
+    expect(state.player.scrolls).toBe(2);
+    expect(scrollCarryCap('easy', state.relics)).toBe(4);
+    expect(shieldMaxFor('knight')).toBe(8);
+  });
+
+  it('adds relic boss HP and Cursed Idol monster power during generation', () => {
+    const floor = generateFloor(7, 10, 20, 'hard', 'adventurer', ['vampireFang']);
+    const dragon = floor.tiles.find(
+      (tile) => tile.content.kind === 'monster' && tile.content.monster === 'dragon',
+    );
+    expect(dragon?.content.kind === 'monster' ? dragon.content.bossMaxHp : undefined).toBe(39);
+
+    const cursed = generateFloor(7, 1, 10, 'normal', 'adventurer', ['cursedIdol']);
+    const rat = cursed.tiles.find(
+      (tile) => tile.content.kind === 'monster' && tile.content.monster === 'rat',
+    );
+    expect(rat?.content.kind === 'monster' ? rat.content.power : 0).toBe(2);
+  });
+
+  it('offers relics after floor 3 and blocks leaving until resolved', () => {
+    const pool: RelicId[] = ['vampireFang', 'luckyCoin', 'ironSkin'];
+    let state = createRun(11, 3, 'hard', { relicPool: pool });
+    state = reveal(state, 20).state;
+    const stairs = state.tiles.findIndex((tile) => tile.content.kind === 'stairs');
+    state = reveal(state, stairs).state;
+    state = descend(state).state;
+
+    expect(state.relicChoice?.offers).toHaveLength(3);
+    expect(leaveShop(state).state).toBe(state);
+
+    const chosen = state.relicChoice!.offers[0]!;
+    const after = chooseRelic(state, chosen).state;
+    expect(after.relics).toEqual([chosen]);
+    expect(after.relicChoice).toBeNull();
+    expect(leaveShop(after).state.floor).toBe(4);
+  });
+
+  it('can skip a relic offer', () => {
+    let state = createRun(12, 3, 'hard', { relicPool: ['bandolier'] });
+    state = reveal(state, 20).state;
+    const stairs = state.tiles.findIndex((tile) => tile.content.kind === 'stairs');
+    state = reveal(state, stairs).state;
+    state = descend(state).state;
+
+    const skipped = chooseRelic(state, null).state;
+    expect(skipped.relicChoice).toBeNull();
+    expect(skipped.relics).toEqual([]);
+    expect(leaveShop(skipped).state.floor).toBe(4);
   });
 });

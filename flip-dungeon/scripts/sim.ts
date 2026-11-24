@@ -1,14 +1,30 @@
 import {
+  ACHIEVEMENTS,
+  ACHIEVEMENT_ORDER,
+  CLASS_ORDER,
+  CLASSES,
   DIFFICULTIES,
   DIFFICULTY_ORDER,
   FINAL_FLOOR,
+  RELIC_ORDER,
+  RELICS,
   SCROLL_RADIUS,
   getFloorConfigForDifficulty,
   hasShopAfter,
   hasShopLater,
   scrollCarryCap,
+  totalUnlockCost,
 } from '../src/config';
-import { buy, createRun, descend, leaveShop, reveal, useScroll } from '../src/game/actions';
+import {
+  buy,
+  chooseRelic,
+  createRun,
+  descend,
+  leaveShop,
+  reveal,
+  useScroll,
+} from '../src/game/actions';
+import { gemBreakdown } from '../src/game/meta';
 import { currentMonsterPower, getArea, getNeighbours, hydraHeadsAlive } from '../src/game/board';
 import {
   dragonIsAwake,
@@ -17,7 +33,14 @@ import {
   shopOffersFor,
 } from '../src/game/progression';
 import { mulberry32, type Rng } from '../src/game/rng';
-import type { Difficulty, GameState, ItemId, ShopOfferId } from '../src/game/types';
+import type {
+  ClassId,
+  Difficulty,
+  GameState,
+  ItemId,
+  RelicId,
+  ShopOfferId,
+} from '../src/game/types';
 
 /**
  * Difficulty balance simulator for `npm run sim`.
@@ -26,7 +49,11 @@ import type { Difficulty, GameState, ItemId, ShopOfferId } from '../src/game/typ
  * metrics used to judge the mode targets. The bots use only pure game actions.
  */
 
-const RUNS = 1000;
+const ENV = (globalThis as { process?: { env?: Record<string, string> } }).process?.env ?? {};
+const RUNS =
+  ENV.SIM_RUNS && /^\d+$/.test(ENV.SIM_RUNS) && Number(ENV.SIM_RUNS) > 0
+    ? Number(ENV.SIM_RUNS)
+    : 1000;
 const BASE_SEED = 1_000_003;
 const MAX_ACTIONS = 5000;
 const EARLY_DEATH_FLOOR = 6;
@@ -53,10 +80,32 @@ interface BotRun {
   bossHp: number;
   bossMaxHp: number;
   bossExchanges: number;
+  gems: number;
+}
+
+interface RunLoadout {
+  classId: ClassId;
+  relics: RelicId[];
+  relicPool: RelicId[];
 }
 
 type Bot = (seed: number) => BotRun;
 type ShopPolicy = (state: GameState, rng: Rng) => GameState;
+
+const ORACLE_RELIC_PRIORITY: readonly RelicId[] = [
+  'vampireFang',
+  'ironSkin',
+  'scholarsQuill',
+  'luckyCoin',
+  'berserkersTotem',
+  'glassSword',
+  'misersPouch',
+  'seersMonocle',
+  'alchemistsFlask',
+  'treasureMap',
+  'bandolier',
+  'cursedIdol',
+];
 
 const ITEM_PRIORITY: Record<ItemId, number> = {
   potion: 0,
@@ -97,6 +146,7 @@ function closeTrace(run: BotRun, state: GameState): void {
   current.endHp = state.player.hp;
   if (state.status === 'dead') current.died = true;
   run.won = state.status === 'won';
+  run.gems = gemBreakdown(state).total;
 }
 
 /** The floor is finished; the shop that follows still belongs to its trace. */
@@ -136,7 +186,7 @@ function findCollectableItem(state: GameState): number {
     if (tile.content.item === 'potion' && state.player.hp >= state.player.maxHp) continue;
     if (
       tile.content.item === 'scroll' &&
-      state.player.scrolls >= scrollCarryCap(state.difficulty) &&
+      state.player.scrolls >= scrollCarryCap(state.difficulty, state.relics) &&
       !hasShopLater(state.difficulty, state.floor)
     ) {
       continue;
@@ -348,7 +398,7 @@ function oracleShop(state: GameState): GameState {
   let next = state;
   if (hasShopAfter(next.difficulty, next.floor)) {
     if (next.player.hp < next.player.maxHp / 2) next = buyIfPossible(next, 'potion');
-    next = buyIfPossible(next, 'shield');
+    if (next.player.shield < 4) next = buyIfPossible(next, 'shield');
     next = buyIfPossible(next, 'maxHp');
     next = buyIfPossible(next, 'scroll');
   }
@@ -376,15 +426,22 @@ function blindShop(state: GameState, rng: Rng): GameState {
   return leaveShop(next).state;
 }
 
-function playBlind(runSeed: number, difficulty: Difficulty): BotRun {
+function playBlind(runSeed: number, difficulty: Difficulty, loadout: RunLoadout): BotRun {
   const rng = mulberry32((runSeed ^ 0x27d4eb2f) >>> 0);
   const shopRng = mulberry32((runSeed ^ 0x9e3779b9) >>> 0);
-  return playBot(runSeed, difficulty, rng, shopRng, (state, shop) => blindShop(state, shop));
+  return playBot(
+    runSeed,
+    difficulty,
+    rng,
+    shopRng,
+    (state, shop) => blindShop(state, shop),
+    loadout,
+  );
 }
 
-function playOracle(runSeed: number, difficulty: Difficulty): BotRun {
+function playOracle(runSeed: number, difficulty: Difficulty, loadout: RunLoadout): BotRun {
   const rng = mulberry32((runSeed ^ 0x85ebca6b) >>> 0);
-  return playBot(runSeed, difficulty, rng, null, (state) => oracleShop(state));
+  return playBot(runSeed, difficulty, rng, null, (state) => oracleShop(state), loadout);
 }
 
 function playBot(
@@ -393,8 +450,13 @@ function playBot(
   rng: Rng,
   shopRng: Rng | null,
   shop: ShopPolicy,
+  loadout: RunLoadout,
 ): BotRun {
-  let state = createRun(runSeed, 1, difficulty);
+  let state = createRun(runSeed, 1, difficulty, {
+    classId: loadout.classId,
+    relics: loadout.relics,
+    relicPool: loadout.relicPool,
+  });
   const run: BotRun = {
     trace: [newTrace(1, state)],
     reachedFinal: false,
@@ -404,6 +466,7 @@ function playBot(
     bossHp: 0,
     bossMaxHp: 0,
     bossExchanges: 0,
+    gems: 0,
   };
   let actions = 0;
   const isOracle = shopRng === null;
@@ -413,6 +476,16 @@ function playBot(
 
     if (state.status === 'awaitingFirstTap') {
       state = reveal(state, Math.floor(rng() * state.tiles.length)).state;
+      actions += 1;
+      continue;
+    }
+
+    if (state.status === 'shop' && state.relicChoice) {
+      const offers = state.relicChoice.offers;
+      const pick = isOracle
+        ? (ORACLE_RELIC_PRIORITY.find((id) => offers.includes(id)) ?? offers[0]!)
+        : offers[Math.floor(rng() * offers.length)]!;
+      state = chooseRelic(state, pick).state;
       actions += 1;
       continue;
     }
@@ -548,6 +621,7 @@ interface Summary {
   bossLevelTotal: number;
   bossHpTotal: number;
   bossExchangesTotal: number;
+  gemsTotal: number;
 }
 
 function emptyFloors(): FloorAggregate[] {
@@ -568,6 +642,7 @@ function simulate(bot: Bot): Summary {
   let bossLevelTotal = 0;
   let bossHpTotal = 0;
   let bossExchangesTotal = 0;
+  let gemsTotal = 0;
 
   for (let runIndex = 0; runIndex < RUNS; runIndex += 1) {
     const run = bot(BASE_SEED + runIndex);
@@ -584,6 +659,7 @@ function simulate(bot: Bot): Summary {
     if (run.won) wins += 1;
     if (run.trace.some((trace) => trace.died && trace.floor < EARLY_DEATH_FLOOR)) beforeEarly += 1;
     highest[run.trace[run.trace.length - 1]!.floor] += 1;
+    gemsTotal += run.gems;
     if (run.bossSeen) {
       bossSamples += 1;
       bossLevelTotal += run.bossLevel;
@@ -601,6 +677,7 @@ function simulate(bot: Bot): Summary {
     bossLevelTotal,
     bossHpTotal,
     bossExchangesTotal,
+    gemsTotal,
   };
 }
 
@@ -657,9 +734,9 @@ interface ModeResult {
   fought: number;
 }
 
-function runMode(difficulty: Difficulty): ModeResult {
-  const blind = simulate((seed) => playBlind(seed, difficulty));
-  const oracle = simulate((seed) => playOracle(seed, difficulty));
+function runMode(difficulty: Difficulty, loadout: RunLoadout): ModeResult {
+  const blind = simulate((seed) => playBlind(seed, difficulty, loadout));
+  const oracle = simulate((seed) => playOracle(seed, difficulty, loadout));
   return {
     difficulty,
     blind,
@@ -669,6 +746,14 @@ function runMode(difficulty: Difficulty): ModeResult {
     lateLoss: lateLossPct(oracle),
     fought: overallFoughtPct(difficulty, oracle),
   };
+}
+
+function loadout(
+  classId: ClassId = 'adventurer',
+  relics: RelicId[] = [],
+  relicPool: RelicId[] = [],
+): RunLoadout {
+  return { classId, relics, relicPool };
 }
 
 function averageBossStat(summary: Summary, total: number): number {
@@ -748,6 +833,111 @@ function printEarlyDeathRates(results: ModeResult[]): void {
   }
 }
 
+function averageGems(summary: Summary): number {
+  return summary.gemsTotal / RUNS;
+}
+
+function netUnlockCost(): number {
+  const achievementGems = ACHIEVEMENT_ORDER.reduce((sum, id) => sum + ACHIEVEMENTS[id].reward, 0);
+  return Math.max(0, totalUnlockCost() - achievementGems);
+}
+
+function printGemTable(results: ModeResult[]): void {
+  console.log(`\nGem economy (${RUNS} runs per mode)`);
+  console.log('  Mode    Oracle gems  Blind gems');
+  for (const result of results) {
+    console.log(
+      `  ${DIFFICULTIES[result.difficulty].name.padEnd(7)} ${averageGems(result.oracle).toFixed(1).padStart(12)}  ${averageGems(result.blind).toFixed(1).padStart(9)}`,
+    );
+  }
+  const normal = results.find((result) => result.difficulty === 'normal')!;
+  const average = averageGems(normal.blind);
+  const runs = average > 0 ? Math.ceil(netUnlockCost() / average) : Infinity;
+  console.log(
+    `  Unlock cost ${totalUnlockCost()} 💎, ${netUnlockCost()} after achievement rewards · about ${Number.isFinite(runs) ? runs : '—'} typical (blind Normal) runs`,
+  );
+}
+
+interface ClassRow {
+  classId: ClassId;
+  normal: number;
+  hard: number;
+  hell: number;
+}
+
+function printClassTable(): ClassRow[] {
+  const rows: ClassRow[] = [];
+  console.log('\nClass win rates (oracle, no run relics)');
+  console.log('  Class      Normal  Hard  Hell');
+  for (const classId of CLASS_ORDER) {
+    const normal = runMode('normal', loadout(classId)).winRate;
+    const hard = runMode('hard', loadout(classId)).winRate;
+    const hell = runMode('hell', loadout(classId)).winRate;
+    rows.push({ classId, normal, hard, hell });
+    console.log(
+      `  ${CLASSES[classId].name.padEnd(10)} ${`${(normal * 100).toFixed(1)}%`.padStart(6)}  ${`${(hard * 100).toFixed(1)}%`.padStart(4)}  ${`${(hell * 100).toFixed(1)}%`.padStart(4)}`,
+    );
+  }
+  return rows;
+}
+
+interface RelicRow {
+  relicId: RelicId;
+  winRate: number;
+  delta: number;
+}
+
+function printRelicTable(): RelicRow[] {
+  const baseline = runMode('hard', loadout()).winRate;
+  const rows: RelicRow[] = [];
+  console.log('\nRelic impact (oracle, Hard, acquired at floor 3)');
+  console.log('  Relic              Win     Δ vs none');
+  for (const relicId of RELIC_ORDER) {
+    const winRate = runMode('hard', loadout('adventurer', [], [relicId])).winRate;
+    const delta = (winRate - baseline) * 100;
+    rows.push({ relicId, winRate, delta });
+    console.log(
+      `  ${RELICS[relicId].name.padEnd(18)} ${`${(winRate * 100).toFixed(1)}%`.padStart(6)}  ${`${delta >= 0 ? '+' : ''}${delta.toFixed(1)}pp`.padStart(9)}`,
+    );
+  }
+  return rows;
+}
+
+function metaVerdicts(classes: ClassRow[], relics: RelicRow[], gemRuns: number): void {
+  const adventurer = classes.find((row) => row.classId === 'adventurer')!;
+  const classMisses = classes
+    .filter((row) => row.classId !== 'adventurer')
+    .flatMap((row) =>
+      (['normal', 'hard', 'hell'] as const)
+        .filter((mode) => Math.abs(row[mode] - adventurer[mode]) > 0.1)
+        .map(
+          (mode) =>
+            `${CLASSES[row.classId].name} ${mode} ${(row[mode] * 100).toFixed(1)}% vs ${(adventurer[mode] * 100).toFixed(1)}%`,
+        ),
+    );
+  const worstRelic = [...relics].sort((a, b) => b.delta - a.delta)[0]!;
+  const gemOk = gemRuns >= 25 && gemRuns <= 40;
+
+  const rows: [string, boolean, string][] = [
+    [
+      'Every class is within ±10pp of Adventurer (Normal/Hard/Hell)',
+      classMisses.length === 0,
+      classMisses.length === 0 ? 'within range' : classMisses.join('; '),
+    ],
+    [
+      'No relic raises Hard win rate by more than 10pp',
+      worstRelic.delta <= 10,
+      `${RELICS[worstRelic.relicId].name} ${worstRelic.delta >= 0 ? '+' : ''}${worstRelic.delta.toFixed(1)}pp`,
+    ],
+    ['Estimated 25–40 typical runs to unlock everything', gemOk, `${gemRuns} runs`],
+  ];
+
+  console.log('\nMeta guardrails (INFO)');
+  for (const [label, pass, detail] of rows) {
+    console.log(`  INFO  ${pass ? 'met' : 'miss'}  ${label}: ${detail}`);
+  }
+}
+
 function targetVerdicts(results: ModeResult[]): void {
   const byDifficulty = new Map(results.map((result) => [result.difficulty, result]));
   const easy = byDifficulty.get('easy')!;
@@ -784,9 +974,15 @@ function targetVerdicts(results: ModeResult[]): void {
 const started = Date.now();
 console.log(`Flip Dungeon difficulty sim — ${RUNS} seeded runs per bot per difficulty`);
 printPresets();
-const results = DIFFICULTY_ORDER.map((difficulty) => runMode(difficulty));
+const results = DIFFICULTY_ORDER.map((difficulty) => runMode(difficulty, loadout()));
 printSummaryTable(results);
 printBossTable(results);
 printEarlyDeathRates(results);
 targetVerdicts(results);
+printGemTable(results);
+const classes = printClassTable();
+const relics = printRelicTable();
+const normal = results.find((result) => result.difficulty === 'normal')!;
+const gemRuns = Math.ceil(netUnlockCost() / averageGems(normal.blind));
+metaVerdicts(classes, relics, gemRuns);
 console.log(`\nCompleted in ${((Date.now() - started) / 1000).toFixed(1)}s`);

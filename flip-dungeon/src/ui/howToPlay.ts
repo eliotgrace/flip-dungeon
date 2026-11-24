@@ -21,6 +21,11 @@ const STEPS = [
     title: 'Go deeper',
     body: 'Find the stairs to descend. Shop between floors when you can. On floor 10, bosses take several hits — the Dragon (Hard wakes it) or the Hydra (slay its heads first) — then open the chest to win.',
   },
+  {
+    icon: '💎',
+    title: 'Earn gems, build Camp',
+    body: 'Every run pays gems, win or lose. Spend them in Camp ⛺ on relics and classes; relics last for one run, classes change your whole playstyle.',
+  },
 ] as const;
 
 /** A short, click-guarded How to Play overlay used from the title and settings. */

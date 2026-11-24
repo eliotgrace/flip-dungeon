@@ -241,11 +241,93 @@ Only boss HP, boss power and Hydra head/body values were tuned. Final values: No
 
 The oracle retreats to collect potions before/among boss exchanges, uses Scrolls of Sight to reveal hidden potions, and on Hard attacks the awake Dragon before spending more HP on other reveals.
 
+### 4.6 Meta-progression (Phase 1)
+
+Meta-progression is **variety, not raw power**. The difficulty targets in §4.4 are still measured on the baseline Adventurer loadout (no run relics). Relics and classes were tuned until the guardrails in §4.6.3 passed; several signature effects were deliberately flattened by the final tuning because the deterministic Hard boss thresholds amplify small bonuses.
+
+#### 4.6.1 Gems
+
+Gems are persistent and awarded at the end of every run, win or lose:
+
+`max(1, floor((floors completed + fully cleared floors + boss) × difficulty multiplier))`
+
+- Floors completed: `floor - 1` (descended from).
+- Fully cleared: descended floors with every non-monster tile revealed, plus the final floor when the win leaves it fully revealed.
+- Boss: `+5` when a Dragon/Hydra body was defeated (even on a simultaneous death).
+- Difficulty: Easy `×0.5`, Normal `×1`, Hard `×1.5`, Hell `×2`.
+- Cursed Idol doubles the run's gems after the difficulty step.
+
+The end screen stores the breakdown in the run save so reopening it cannot award twice. It shows floors completed, cleared floors, boss, difficulty, Cursed Idol, achievement rewards, the run total and a **“New unlock affordable!”** hint.
+
+#### 4.6.2 Relics and classes (final tuned values)
+
+Relics are offered as 1-of-3 after floors 3 and 6, drawn from the permanently unlocked pool, with Skip. They last for the run. Each relic has a **boss-HP trade-off** so it adds variety rather than free power; paid relics still cost gems to add to the pool.
+
+| Relic                | Effect                                                | Unlock |
+| -------------------- | ----------------------------------------------------- | ------ |
+| Vampire Fang 🦷      | Heal 1 HP per monster slain; bosses +14 HP            | Free   |
+| Lucky Coin 🪙        | +1 gold from every gold pile; bosses +6 HP            | Free   |
+| Iron Skin 🛡️         | +2 shield at the start of each floor; bosses +7 HP    | Free   |
+| Scholar’s Quill 🪶   | +25% XP; bosses +5 HP                                 | Free   |
+| Seer’s Monocle 🧐    | Reveal one random monster each floor; bosses +6 HP    | 15 💎  |
+| Glass Sword 🗡️       | +3 boss damage per exchange, −5 max HP; bosses +12 HP | 15 💎  |
+| Alchemist’s Flask ⚗️ | Potions heal +2, shop potions cost +1; bosses +7 HP   | 15 💎  |
+| Miser’s Pouch 👛     | Floor-start shield = gold ÷ 10; bosses +6 HP          | 15 💎  |
+| Bandolier 🎒         | Scroll cap +1, and +1 scroll now                      | 20 💎  |
+| Treasure Map 🗺️      | Stairs revealed on floors 1–9, but no clear bonus     | 20 💎  |
+| Berserker’s Totem 🪓 | +1 boss damage per 5 missing HP; bosses +14 HP        | 20 💎  |
+| Cursed Idol 🗿       | Double gems this run, all monsters +1 power           | 25 💎  |
+
+Classes are chosen on the title screen before a New Run and persist as the last selection:
+
+| Class         | Effect                    | Unlock |
+| ------------- | ------------------------- | ------ |
+| Adventurer 🧭 | No modifiers              | Free   |
+| Knight 🛡️     | Shield cap +2             | 30 💎  |
+| Rogue 🗡️      | +10% gold                 | 30 💎  |
+| Cleric ✨     | Potions heal +10%; −5% XP | 40 💎  |
+
+The Knight/Rogue/Cleric values are intentionally conservative: the ±10pp class guardrail (§4.6.3) could not tolerate the original 3-shield, +50%-gold and double-potion versions without flattening the Hard boss curve. Phase 2 should revisit classes after the difficulty curve is smoothed.
+
+#### 4.6.3 Achievements
+
+One-time gem rewards, stored with meta and shown in Camp:
+
+- First Steps (reach floor 3) +3
+- Dragon Slayer (win Normal) +10
+- Into the Fire (win Hard) +15
+- Hydra Hunter (win Hell) +25
+- Thrifty (win without buying Max HP) +10
+- Clean Sweep (fully clear 3 floors in one run) +8
+- Light Touch (complete a floor without fighting) +5
+- Untouchable (defeat a boss without dropping below 50% HP) +10
+- Deep Pockets (hold 100 gold at once) +5
+- Curator (unlock 5 relics) +5
+
+On first load of the meta key, existing `flipdungeon.best` data retroactively awards what it proves: First Steps, Dragon Slayer, Into the Fire, Hydra Hunter and Deep Pockets. Existing best results and difficulty unlocks are never wiped.
+
+#### 4.6.4 UI and saves
+
+- **Title:** gem balance, class picker (locked classes show their cost), and a **⛺ Camp** button.
+- **Camp:** gem balance and tabs for Relics, Classes and Achievements. Locked items show their cost; unlocks ask for confirmation and use the shared ghost-click guard.
+- **Game HUD:** owned relic icons fit in the existing HUD row; hover shows the tooltip and tapping toggles a compact details bubble. The board layout and 44px mobile tiles are unchanged.
+- **Floor 3/6 summary:** a click-guarded relic-choice overlay appears before the shop. Leaving the shop is blocked until the offer is chosen or skipped.
+- **How to Play:** a fifth line explains gems and Camp.
+- **Storage:** `flipdungeon.meta` (versioned) holds gems, unlocked relics/classes, achievements and the selected class. `SAVE_VERSION` is now 6; v5 run saves are migrated with Adventurer/no relics/zeroed new counters. The best/unlocks keys are untouched.
+- **Dev:** `?gems=500` adds test gems; `?unlockAll=1` still unlocks difficulties.
+
+#### 4.6.5 Sim guardrails (1,000 runs)
+
+- Difficulty targets on the baseline loadout: Easy 99.7%, Normal 99.3%, Hard 61.1%, Hell 33.8% — all met and strictly ordered.
+- Class oracle win rates (Normal/Hard/Hell): Adventurer 99.3/61.1/33.8; Knight 99.3/61.1/33.8; Rogue 99.3/61.1/33.8; Cleric 99.3/61.1/33.8 (±10pp met).
+- Best single-relic Hard gain: Scholar’s Quill +0.9pp (≤10pp met). Several relics are net trade-offs/negative.
+- Gem estimate: 245 💎 total, 149 💎 after one-time achievements; 29 typical (blind Normal) runs to unlock everything (25–40 met).
+
 ---
 
 ## 5. Screens & UX
 
-1. **Title screen:** game name, a difficulty picker (Easy/Normal unlocked; Hard/Hell show a lock and “Win on Normal/Hard to unlock”), New Run, Continue (only when a valid saved run exists), the selected mode's best result and runs/wins, and a short "How to play". Continue resumes mid-floor, mid-shop, or a finished run's end screen at its saved difficulty. `?unlockAll=1` unlocks every mode in dev builds.
+1. **Title screen:** game name, gem balance, a difficulty picker (Easy/Normal unlocked; Hard/Hell show a lock and "Win on Normal/Hard to unlock"), a class picker, New Run, Continue (only when a valid saved run exists), **⛺ Camp**, the selected mode's best result and runs/wins, and How to Play. Continue resumes mid-floor, mid-shop, mid-relic-choice, or a finished run's end screen at its saved difficulty. `?unlockAll=1` unlocks every mode in dev builds; `?gems=500` adds test gems.
 2. **Game screen** (portrait-first layout):
    - **Top HUD:** ❤️ HP/Max (with a bar), 🛡️ shield, ⭐ level + XP bar, 💰 gold, floor number, and a difficulty chip.
    - **Monster legend:** a compact row under the HUD listing every monster type on the floor — emoji, remaining count, power and marked count (`🐀×4 ·1 (2 marked) 🦇×2 ·2`). Hidden until the floor is generated; a fully defeated type stays listed, faded with a struck-through `×0`. A type is highlighted when more tiles are marked than monsters remain. On narrow screens the marked suffix compacts to `(2)` so the legend stays one line; the accessible label keeps the full "2 marked" wording.
@@ -254,8 +336,8 @@ The oracle retreats to collect potions before/among boss exchanges, uses Scrolls
    - **Board:** centred, as large as the viewport allows, square tiles. Marked tiles keep the hidden background and show the mark (see §2.10).
    - **Bottom bar:** 🚩 Flag mode toggle, 📜 Scroll (count), ⚙️ Settings. The settings menu holds the remaining-power assist, New run and Quit to title, keeping the bar to three 44 px buttons.
    - **Message line:** short feedback ("A Bat bit you for 2!", "+3 gold", "Level up!").
-3. **Floor summary + Shop screen.** One screen shows the floor's monsters slain, gold earned, tiles revealed, HP/shield and the clear bonus. When the mode schedules a shop, it also shows the four offers (with difficulty-scaled prices) and gold/spend total; otherwise it shows a short “No shop here” note and a Continue button. Each offer is one purchase per visit.
-4. **Game Over screen** and **Victory screen** with run stats (floor, level, gold left/earned/spent, monsters slain, tiles revealed, seed) and "Play again" / "Title".
+3. **Floor summary + Shop screen.** One screen shows the floor's monsters slain, gold earned, tiles revealed, HP/shield and the clear bonus. When the mode schedules a shop, it also shows the four offers (with difficulty-scaled prices) and gold/spend total; otherwise it shows a short "No shop here" note and a Continue button. Each offer is one purchase per visit. After floors 3 and 6 a click-guarded relic-choice overlay offers 1 of 3 unlocked relics or Skip; the shop cannot be left until it is resolved.
+4. **Game Over screen** and **Victory screen** with run stats (class, floor, level, gold left/earned/spent, monsters slain, tiles revealed, seed), the gem breakdown, achievements earned, a “New unlock affordable!” hint, and "Play again" / "Title".
 
 ### Visual feedback (keep it simple, CSS-driven)
 
@@ -418,10 +500,11 @@ type GameEvent =
 
 ### 7.4 Persistence (`localStorage`)
 
-- `flipdungeon.run`: the current `GameState` in a versioned envelope (`SAVE_VERSION` 4), saved after **every state-changing action** (first tap, reveal, mark, scroll, descend, shop purchase, leave shop, new run, death/victory). This includes `difficulty`, `status`, marks, `shopBought`, `floorStartStats`, `resultRecorded` and all stats. On load it is structurally validated; corrupt, incomplete or old-version saves are removed gracefully, so the title simply omits Continue. A finished run's save is kept while its end screen is open (refresh still resumes it) and is cleared when the end screen is dismissed to the title or a new run starts.
+- `flipdungeon.run`: the current `GameState` in a versioned envelope (`SAVE_VERSION` 6), saved after **every state-changing action** (first tap, reveal, mark, scroll, descend, relic choice, shop purchase, leave shop, new run, death/victory). This includes `difficulty`, `classId`, `relics`, `relicPool`, `relicChoice`, marks, `shopBought`, `floorStartStats`, `bossFightLow`, the stored `runSummary`, `resultRecorded` and all stats. On load it is structurally validated; corrupt or pre-v5 saves are removed gracefully, while v5 saves are migrated with Adventurer/no relics/zeroed new counters. A finished run's save is kept while its end screen is open (refresh still resumes it) and is cleared when the end screen is dismissed to the title or a new run starts.
 - `flipdungeon.best`: a versioned per-difficulty best book (highest floor, then level, then gold left) plus runs/wins per mode. Recorded once per finished run via `resultRecorded`, so reloading an end screen never double-counts. Abandoned runs are not counted. Version 1 (single M4 best) migrates into Normal.
 - `flipdungeon.unlocks`: the unlocked difficulty list (always at least Easy/Normal). Winning Normal unlocks Hard, winning Hard unlocks Hell; `?unlockAll=1` unlocks all in dev.
 - `flipdungeon.settings`: sound on/off, reduced motion override, remaining-power assist and first-play hint dismissal.
+- `flipdungeon.meta`: versioned persistent meta (gems, unlocked relics/classes, achievements, selected class, run/win counts and lifetime gems). Missing/corrupt data starts fresh; if the key is new, achievements provable from `flipdungeon.best` are awarded retroactively. Unlock purchases and achievement rewards are written immediately.
 - Wrap all storage access in try/catch (private browsing can throw). Include `version`, and discard incompatible saves gracefully.
 - On refresh the app opens the title; Continue restores the exact saved state (board, marks, shop, or end screen) at its saved difficulty.
 - Note: saves are per device/browser. Cross-device sync is out of scope.
@@ -477,7 +560,7 @@ type GameEvent =
 ### Milestone 4: Persistence
 
 - Auto-save after every state-changing action, "Continue" on the title screen, best results, settings. Versioned saves with graceful fallback.
-- **Implemented:** versioned run saves (difficulty, board, marks, shop stock, status, stats, boss HP and Max HP purchase count), Continue restoring mid-floor/shop/end screens, per-difficulty best results with runs/wins and once-per-run recording, unlock persistence, and corrupt/old-save cleanup. `SAVE_VERSION` is 5.
+- **Implemented:** versioned run saves (difficulty, class, relics, board, marks, shop stock, status, stats, boss HP and Max HP purchase count), Continue restoring mid-floor/shop/end screens, per-difficulty best results with runs/wins and once-per-run recording, unlock persistence, corrupt/old-save cleanup and v5→v6 run migration. `SAVE_VERSION` is 6. Meta lives separately in `flipdungeon.meta`.
 - **Tests:** run round-trips (marks, shop state and difficulty), corrupt JSON/old version/structurally invalid saves are discarded, storage failures are non-fatal, per-difficulty bests and unlocks merge correctly and ignore corrupt data, settings persist.
 - **Done when:** refreshing the page mid-floor (including mid-shop) resumes exactly where you were; a corrupted/old save doesn't crash the game.
 
@@ -499,9 +582,19 @@ type GameEvent =
 - **Tests:** reveal-then-exchange, persistent boss damage, kill chest, Easy one-hit, Hard awake damage, Hydra guard/enrage/body fight, Max HP price steps, boss HP save round-trip, head marks/assist.
 - **Sim:** initial and final boss tables in §4.5; all targets met. All targets are INFO.
 
+### Post-M4: Meta-progression (Phase 1)
+
+- **Gems:** persistent currency from every finished run, with the formula in §4.6.1, Cursed Idol doubling, end-screen breakdown and affordability hint.
+- **Relics:** 1-of-3 offers after floors 3 and 6 from the permanent unlocked pool, skip, per-run ownership, HUD icons/tooltips, and a boss-HP trade-off on every combat relic.
+- **Classes:** title-screen picker and persisted selection; tuned Adventurer/Knight/Rogue/Cleric values.
+- **Camp:** separate `flipdungeon.meta` save, Relics/Classes/Achievements tabs, confirmation-guarded purchases, achievement list and retroactive awards from existing best results.
+- **Saves:** `SAVE_VERSION` 6 with v5 run migration; existing best results/unlocks preserved.
+- **Sim:** baseline difficulty targets, per-class win rates, relic impact and gem economy; guardrails in §4.6.5.
+- **Phase 2 (later):** curses/challenge levels after beating Hell, bestiary, cosmetics from achievements and a daily seed. Revisit the flattened class values after smoothing the Hard boss curve.
+
 ### Milestone 5: Juice & polish
 
-- **Implemented:** CSS flip animation with staggered reveal order (18 ms per tile, capped at 220 ms); red damage flash + screen shake; green heal flash; gold level-up flash and HUD pop; floating `+3 💰` / `−2 ❤️` text; distinct Dragon-defeat and chest-opening banners; generated Web Audio blips for flip, hit, pickup, level-up, death, victory, Dragon, scroll and buy, unlocked on the first pointer/key gesture; Settings sound toggle; tri-state motion setting (`system` / `reduced` / `full`) that defaults to the OS preference and exposes a `data-motion` CSS hook; 4-step How to Play overlay from the title and Settings, guarded against ghost clicks; board top-aligned below the HUD with width/height-aware tile sizing (min 24 px, max 72 px) so tall phones grow tiles and keep spare space near the bottom controls.
+- **Implemented:** CSS flip animation with staggered reveal order (18 ms per tile, capped at 220 ms); red damage flash + screen shake; green heal flash; gold level-up flash and HUD pop; floating `+3 💰` / `−2 ❤️` text; distinct Dragon-defeat and chest-opening banners; generated Web Audio blips for flip, hit, pickup, level-up, death, victory, Dragon, scroll and buy, unlocked on the first pointer/key gesture; Settings sound toggle; tri-state motion setting (`system` / `reduced` / `full`) that defaults to the OS preference and exposes a `data-motion` CSS hook; 5-step How to Play overlay from the title and Settings, guarded against ghost clicks; board top-aligned below the HUD with width/height-aware tile sizing (min 24 px, max 72 px) so tall phones grow tiles and keep spare space near the bottom controls.
 - **Tests:** settings persistence for sound/motion; `resolveMotion` precedence; manual 360×640, 360×800 and 1920×1080 touch/desktop checks covering title, How to Play, settings, board fit, flip/damage/heal/level-up/Dragon/chest effects, audio unlock/mute and reduced motion.
 - **Done when:** the game feels responsive and satisfying; reduced motion disables shake/flip; audio is optional and starts only after interaction.
 
@@ -532,8 +625,12 @@ type GameEvent =
 - [ ] Hard boss: after the Dragon is revealed, every other reveal costs 1 HP (shield first), and “The Dragon is awake 🔥” is visible until it dies.
 - [ ] Hell Hydra: body + four heads are hidden monsters, heads count in numbers/legend, the body says “Its heads protect it” until all heads die, each head enrages the rest, and the body fight leaves the chest. Marks/picker/assist use the current head power.
 - [ ] Max HP shop price rises by +4 for each purchase in the run.
-- [ ] Mobile ghost clicks: tapping revealed stairs opens the descend confirmation and it stays open; the same holds for mark picker, settings, New Run, shop/summary, Game Over and Victory.
-- [ ] How to Play opens from the title and Settings, shows 4 steps, and survives a ghost tap on its backdrop.
+- [ ] Gems: finish runs on each difficulty and check the breakdown, difficulty multiplier, Cursed Idol doubling, achievement rewards and “New unlock affordable!” hint; reopening the end screen does not award twice.
+- [ ] Camp: gems persist, locked relics/classes show costs, purchases confirm and deduct, Achievements show locked/earned, and existing Hard/best data migrates without losing unlocks.
+- [ ] Class picker: the selected class persists; Knight/Rogue/Cleric start and shop modifiers apply; the board still fits 360×640 with up to two relic icons.
+- [ ] Relic choice: floors 3 and 6 offer 1 of 3 unlocked/unowned relics or Skip; the shop cannot be left until resolved; owned relics show in the HUD with tap/hover details.
+- [ ] Mobile ghost clicks: tapping revealed stairs opens the descend confirmation and it stays open; the same holds for mark picker, settings, New Run, shop/summary, relic choice, Camp, Game Over and Victory.
+- [ ] How to Play opens from the title and Settings, shows 5 steps (including gems/Camp), and survives a ghost tap on its backdrop.
 - [ ] Sound starts only after the first tap; the Settings mute toggle stops blips and the choice persists.
 - [ ] Reduced motion follows the OS by default; the Settings System/Reduced/Full override changes flip/shake immediately.
 - [ ] Tall phone (360×800): the board stays top-aligned, tiles grow to the width limit, and the spare space sits above the bottom controls.
@@ -546,10 +643,13 @@ type GameEvent =
 
 ---
 
-## 11. Out of Scope for v1 (ideas for later)
+## 11. Phase 2 (later) and other ideas
 
-- Daily seeded challenge with a shareable result.
-- Multiple hero classes (e.g. Knight starts with shield, Rogue starts with 3 scrolls).
+- **Curses / challenge levels** after beating Hell: optional run modifiers with their own gem multipliers and best-result tracking.
+- **Bestiary:** discovered monsters, powers and flavour text, with completion rewards.
+- **Cosmetics from achievements:** tile themes, relic frames and title badges.
+- **Daily seed:** one shared seeded run per day with a shareable result.
+- **More class depth:** revisit Knight/Rogue/Cleric after smoothing the Hard boss threshold so their signature effects can be stronger while staying inside the ±10pp guardrail.
 - Special tiles: traps, locked doors + keys, mimics disguised as chests, shrines.
 - Monsters with abilities (e.g. ghosts that don't count toward numbers, an Ogre that hits twice).
 - Endless mode past floor 10 with a leaderboard.
@@ -560,4 +660,4 @@ type GameEvent =
 
 ## 12. Definition of Done for v1
 
-A player on a phone or PC can open the URL (or the home-screen app), read How to Play, start a run, flip tiles with deduction from the numbers, fight monsters, collect items, level up, shop between floors, descend 10 floors, beat the Dragon or die trying, see their stats, and start again — with progress surviving a page refresh, and no scrolling, zooming or gesture glitches on mobile.
+A player on a phone or PC can open the URL (or the home-screen app), read How to Play, choose a class, start a run, flip tiles with deduction from the numbers, fight monsters, collect items, level up, pick relics, shop between floors, descend 10 floors, beat the Dragon or die trying, earn gems, spend them in Camp, see their stats, and start again — with meta and run progress surviving a page refresh, and no scrolling, zooming or gesture glitches on mobile.

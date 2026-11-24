@@ -3,6 +3,7 @@ import { SAVE_VERSION } from '../src/config';
 import { buy, createRun, descend, reveal, setMark } from '../src/game/actions';
 import type { GameState } from '../src/game/types';
 import {
+  addGems,
   clearRun,
   decodeRun,
   dismissHint,
@@ -13,13 +14,18 @@ import {
   isSoundEnabled,
   loadRun,
   mergeBest,
+  purchaseClass,
+  purchaseRelic,
   readBestResult,
+  readMeta,
   readSettings,
   readUnlocks,
+  recordMetaRun,
   recordRun,
   saveRun,
   setAssistEnabled,
   setMotionSetting,
+  setSelectedClass,
   setSoundEnabled,
   unlockAllDifficulties,
 } from '../src/storage';
@@ -28,6 +34,7 @@ const RUN_KEY = 'flipdungeon.run';
 const BEST_KEY = 'flipdungeon.best';
 const UNLOCKS_KEY = 'flipdungeon.unlocks';
 const SETTINGS_KEY = 'flipdungeon.settings';
+const META_KEY = 'flipdungeon.meta';
 
 function fakeStorage(): Storage {
   const data = new Map<string, string>();
@@ -138,6 +145,38 @@ describe('run saves', () => {
     expect(loadRun()?.tiles[0]?.content).toMatchObject({ bossHp: 10, bossMaxHp: 14 });
   });
 
+  it('migrates a v5 run into the class/relic shape', () => {
+    const current = reveal(createRun(31), 20).state;
+    const legacyStats = {
+      monstersSlain: current.stats.monstersSlain,
+      goldEarned: current.stats.goldEarned,
+      goldSpent: current.stats.goldSpent,
+      tilesRevealed: current.stats.tilesRevealed,
+    };
+    const legacy = {
+      ...current,
+      version: 5,
+      classId: undefined,
+      relics: undefined,
+      relicPool: undefined,
+      relicChoice: undefined,
+      bossFightLow: undefined,
+      stats: legacyStats,
+      floorStartStats: { ...legacyStats },
+    };
+    localStorage.setItem(RUN_KEY, JSON.stringify({ version: 5, savedAt: 0, state: legacy }));
+
+    const loaded = loadRun();
+
+    expect(loaded?.version).toBe(SAVE_VERSION);
+    expect(loaded?.classId).toBe('adventurer');
+    expect(loaded?.relics).toEqual([]);
+    expect(loaded?.relicPool.length).toBeGreaterThan(0);
+    expect(loaded?.stats.floorsCleared).toBe(0);
+    expect(loaded?.stats.maxGoldHeld).toBe(loaded?.player.gold);
+    expect(loaded?.bossFightLow).toBe(false);
+  });
+
   it('clears the saved run', () => {
     saveRun(createRun(9));
     clearRun();
@@ -157,7 +196,7 @@ describe('bad saves', () => {
 
   it('ignores and removes an old save version', () => {
     const state = createRun(1);
-    localStorage.setItem(RUN_KEY, JSON.stringify({ version: SAVE_VERSION - 1, savedAt: 0, state }));
+    localStorage.setItem(RUN_KEY, JSON.stringify({ version: 4, savedAt: 0, state }));
 
     expect(loadRun()).toBeNull();
     expect(localStorage.getItem(RUN_KEY)).toBeNull();
@@ -333,6 +372,83 @@ describe('difficulty unlocks', () => {
   it('falls back to easy/normal for corrupt unlock data', () => {
     localStorage.setItem(UNLOCKS_KEY, '{oops');
     expect(readUnlocks()).toEqual(['easy', 'normal']);
+  });
+});
+
+describe('meta progression', () => {
+  it('starts with free relics, Adventurer and no gems', () => {
+    const meta = readMeta();
+
+    expect(meta.gems).toBe(0);
+    expect(meta.unlockedClasses).toEqual(['adventurer']);
+    expect(meta.unlockedRelics).toEqual(['vampireFang', 'luckyCoin', 'ironSkin', 'scholarsQuill']);
+    expect(meta.achievements).toEqual([]);
+    expect(localStorage.getItem(META_KEY)).not.toBeNull();
+  });
+
+  it('retroactively awards achievements proven by best results', () => {
+    localStorage.setItem(
+      BEST_KEY,
+      JSON.stringify({
+        version: 2,
+        byDifficulty: {
+          easy: { floor: 3, level: 2, gold: 1, runs: 1, wins: 0 },
+          normal: { floor: 10, level: 7, gold: 20, runs: 2, wins: 1 },
+          hard: { floor: 10, level: 7, gold: 10, runs: 1, wins: 1 },
+          hell: { floor: 0, level: 0, gold: 0, runs: 0, wins: 0 },
+        },
+      }),
+    );
+
+    const meta = readMeta();
+
+    expect(meta.achievements).toEqual(
+      expect.arrayContaining(['firstSteps', 'dragonSlayer', 'intoTheFire']),
+    );
+    expect(meta.gems).toBe(28);
+    expect(meta.totalGemsEarned).toBe(28);
+  });
+
+  it('buys relic and class unlocks and remembers the selected class', () => {
+    addGems(100);
+
+    const relic = purchaseRelic('seersMonocle');
+    // 100 - 15, plus the 5-gem Curator achievement for the fifth relic.
+    expect(relic.gems).toBe(90);
+    expect(relic.unlockedRelics).toContain('seersMonocle');
+    expect(relic.achievements).toContain('curator');
+
+    const cls = purchaseClass('knight');
+    expect(cls.gems).toBe(60);
+    expect(cls.unlockedClasses).toContain('knight');
+
+    expect(setSelectedClass('knight').selectedClass).toBe('knight');
+  });
+
+  it('does not buy an unlock when gems are short', () => {
+    const before = readMeta();
+    const after = purchaseRelic('cursedIdol');
+
+    expect(after.gems).toBe(before.gems);
+    expect(after.unlockedRelics).not.toContain('cursedIdol');
+  });
+
+  it('folds a finished run into gems and achievements once', () => {
+    const base = createRun(5, 5, 'hard');
+    const state = {
+      ...base,
+      status: 'dead' as const,
+      stats: { ...base.stats, floorsCleared: 2 },
+    };
+
+    const first = recordMetaRun(state, false);
+
+    expect(first.summary.gems.floorsCompleted).toBe(4);
+    expect(first.summary.gems.floorsCleared).toBe(2);
+    expect(first.summary.gems.total).toBe(9);
+    expect(first.summary.achievements).toContain('firstSteps');
+    expect(first.meta.gems).toBe(first.summary.gems.grandTotal);
+    expect(readMeta().gems).toBe(first.meta.gems);
   });
 });
 

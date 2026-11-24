@@ -1,5 +1,7 @@
 import {
+  CLASSES,
   ITEM_RULES,
+  RELICS,
   bossHpFor,
   getFloorConfigForDifficulty,
   monsterPower,
@@ -7,8 +9,9 @@ import {
   type LootItemId,
 } from '../config';
 import { computeAdjacentPower, getNeighbours, makeTile } from './board';
+import { relicMonsterPowerBonus } from './loadout';
 import { mulberry32, randInt, seedForFloor, type Rng } from './rng';
-import type { Difficulty, Tile } from './types';
+import type { ClassId, Difficulty, RelicId, Tile } from './types';
 
 export interface GeneratedFloor {
   width: number;
@@ -40,6 +43,8 @@ export function generateFloor(
   floor: number,
   startIndex: number,
   difficulty: Difficulty = 'normal',
+  classId: ClassId = 'adventurer',
+  relics: readonly RelicId[] = [],
 ): GeneratedFloor {
   const config = getFloorConfigForDifficulty(difficulty, floor);
   const width = config.cols;
@@ -51,6 +56,9 @@ export function generateFloor(
   }
 
   const rng = mulberry32(seedForFloor(runSeed, floor));
+  const powerBonus = relicMonsterPowerBonus(relics);
+  const classBossHpBonus = CLASSES[classId].bossHpBonus ?? 0;
+  const relicBossHpBonus = relics.reduce((sum, id) => sum + (RELICS[id].bossHpBonus ?? 0), 0);
   const tiles = Array.from({ length: tileCount }, () => makeTile());
   const safeZone = new Set<number>([startIndex, ...getNeighbours(startIndex, width, height)]);
   const taken = new Set<number>([startIndex]);
@@ -73,11 +81,15 @@ export function generateFloor(
   for (const entry of config.monsters) {
     for (let placed = 0; placed < entry.count; placed += 1) {
       const index = takeRandom(rng, monsterPool);
-      const bossHp = bossHpFor(entry.id, difficulty);
+      const baseBossHp = bossHpFor(entry.id, difficulty);
+      const bossHp =
+        baseBossHp === undefined
+          ? undefined
+          : baseBossHp + relicBossHpBonus + (entry.id === 'dragon' ? classBossHpBonus : 0);
       tiles[index] = makeTile({
         kind: 'monster',
         monster: entry.id,
-        power: monsterPower(entry.id, difficulty),
+        power: monsterPower(entry.id, difficulty) + powerBonus,
         alive: true,
         ...(bossHp === undefined ? {} : { bossHp, bossMaxHp: bossHp }),
       });
@@ -102,7 +114,7 @@ export function generateFloor(
       const index = takeRandom(rng, itemPool);
       const amount =
         item === 'gold'
-          ? scaleGold(randInt(rng, ITEM_RULES.goldMin, ITEM_RULES.goldMax), difficulty)
+          ? scaleGold(randInt(rng, ITEM_RULES.goldMin, ITEM_RULES.goldMax), difficulty, classId)
           : undefined;
       tiles[index] = makeTile({ kind: 'item', item, amount, collected: false });
     }

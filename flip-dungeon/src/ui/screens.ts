@@ -1,4 +1,7 @@
 import {
+  ACHIEVEMENTS,
+  CLASSES,
+  CLASS_ORDER,
   CLEAR_BONUS_GOLD,
   DIFFICULTIES,
   DIFFICULTY_ORDER,
@@ -7,6 +10,7 @@ import {
   hasShopLater,
   scaleGold,
 } from '../config';
+import { hasRelic } from '../game/loadout';
 import {
   floorGains,
   isFloorCleared,
@@ -14,7 +18,15 @@ import {
   shopOffersFor,
   type ShopBlockReason,
 } from '../game/progression';
-import type { Difficulty, GameState, RunStats, ShopOfferId } from '../game/types';
+import type {
+  ClassId,
+  Difficulty,
+  GameState,
+  MetaState,
+  RunStats,
+  RunSummary,
+  ShopOfferId,
+} from '../game/types';
 import type { BestResult } from '../storage';
 import { guardGhostClicks } from './clickGuard';
 import { ITEM_SPRITES } from './sprites';
@@ -30,6 +42,7 @@ export interface ConfirmOptions {
 export interface EndScreenOptions {
   onRestart: () => void;
   onTitle: () => void;
+  summary?: RunSummary;
 }
 
 function createOverlay(): HTMLDivElement {
@@ -101,6 +114,7 @@ function runStatRows(state: GameState): [string, string][] {
   const stats: RunStats = state.stats;
   return [
     ['Difficulty', DIFFICULTIES[state.difficulty].name],
+    ['Class', CLASSES[state.classId].name],
     ['Floor reached', String(state.floor)],
     ['Level', String(state.player.level)],
     ['Gold left', String(state.player.gold)],
@@ -109,6 +123,51 @@ function runStatRows(state: GameState): [string, string][] {
     ['Monsters slain', String(stats.monstersSlain)],
     ['Tiles revealed', String(stats.tilesRevealed)],
   ];
+}
+
+function appendGemSummary(dialog: HTMLElement, summary: RunSummary | undefined): void {
+  if (!summary) return;
+
+  const heading = document.createElement('h3');
+  heading.className = 'gem-heading';
+  heading.textContent = `💎 Gems +${summary.gems.grandTotal}`;
+  dialog.appendChild(heading);
+
+  const rows: [string, string][] = [
+    ['Floors completed', `+${summary.gems.floorsCompleted}`],
+    ['Floors fully cleared', `+${summary.gems.floorsCleared}`],
+    ['Boss defeated', `+${summary.gems.boss}`],
+    ['Difficulty', `×${summary.gems.difficultyMultiplier}`],
+  ];
+  if (summary.gems.cursedMultiplier > 1) {
+    rows.push(['Cursed Idol', `×${summary.gems.cursedMultiplier}`]);
+  }
+  if (summary.gems.achievementGems > 0) {
+    rows.push(['Achievements', `+${summary.gems.achievementGems}`]);
+  }
+  rows.push(['Run total', `${summary.gems.grandTotal} 💎`]);
+  appendStats(dialog, rows);
+
+  if (summary.achievements.length > 0) {
+    const earned = document.createElement('div');
+    earned.className = 'gem-achievements';
+    earned.innerHTML =
+      '<h3 class="gem-heading">Achievements earned</h3>' +
+      `<ul>${summary.achievements
+        .map((id) => {
+          const achievement = ACHIEVEMENTS[id];
+          return `<li><span aria-hidden="true">${achievement.icon}</span> ${achievement.name} <strong>+${achievement.reward} 💎</strong></li>`;
+        })
+        .join('')}</ul>`;
+    dialog.appendChild(earned);
+  }
+
+  if (summary.newUnlockAffordable) {
+    const hint = document.createElement('p');
+    hint.className = 'gem-unlock-hint';
+    hint.textContent = 'New unlock affordable! Visit Camp ⛺.';
+    dialog.appendChild(hint);
+  }
 }
 
 /** A small in-page confirmation dialog (used for descending and restarting). */
@@ -160,10 +219,14 @@ export interface TitleOptions {
   unlocks: Difficulty[];
   canContinue: boolean;
   continueDifficulty: Difficulty | null;
+  meta: MetaState;
+  selectedClass: ClassId;
   onSelectDifficulty: (difficulty: Difficulty) => void;
+  onSelectClass: (classId: ClassId) => void;
   onNewRun: () => void;
   onContinue: () => void;
   onHowToPlay: () => void;
+  onCamp: () => void;
 }
 
 /** Title screen (§5.1). Continue appears only when a valid saved run exists. */
@@ -214,6 +277,34 @@ export function showTitle(root: HTMLElement, options: TitleOptions): void {
     `;
   }).join('');
 
+  const classCards = CLASS_ORDER.map((id) => {
+    const definition = CLASSES[id];
+    const unlocked = options.meta.unlockedClasses.includes(id);
+    const isSelected = id === options.selectedClass;
+    const cost = definition.cost > 0 ? ` · ${definition.cost} 💎` : '';
+    const label = unlocked
+      ? `${definition.name}${isSelected ? ', selected' : ''}`
+      : `${definition.name}, locked${cost}`;
+    return `
+      <button
+        type="button"
+        class="class-card${isSelected ? ' is-selected' : ''}${unlocked ? '' : ' is-locked'}"
+        data-class="${id}"
+        role="radio"
+        aria-checked="${isSelected}"
+        aria-label="${label}"
+        title="${definition.description}"
+        ${unlocked ? '' : 'disabled aria-disabled="true"'}
+      >
+        <span class="class-icon" aria-hidden="true">${unlocked ? definition.icon : '🔒'}</span>
+        <span class="class-name">${definition.name}</span>
+        <span class="class-hint">${isSelected ? 'Selected' : unlocked ? 'Select' : `Unlock in Camp${cost}`}</span>
+      </button>
+    `;
+  }).join('');
+
+  const classDetail = CLASSES[options.selectedClass].description;
+
   root.innerHTML = `
     <div class="title-screen">
       <main class="title-card">
@@ -222,10 +313,16 @@ export function showTitle(root: HTMLElement, options: TitleOptions): void {
         <p class="title-tagline">
           Flip tiles, read the numbers, fight what you must, and reach floor 10 to slay the Dragon.
         </p>
+        <p class="title-gems" aria-label="${options.meta.gems} gems">💎 ${options.meta.gems} gems</p>
         <div class="difficulty-picker" role="radiogroup" aria-label="Difficulty">
           ${cards}
         </div>
         <p class="difficulty-detail">${selected.description}</p>
+        <h2 class="title-section-label">Class</h2>
+        <div class="class-picker" role="radiogroup" aria-label="Class">
+          ${classCards}
+        </div>
+        <p class="class-detail">${classDetail}</p>
         <div class="title-actions">
           ${
             options.canContinue
@@ -233,6 +330,7 @@ export function showTitle(root: HTMLElement, options: TitleOptions): void {
               : ''
           }
           <button type="button" class="btn${options.canContinue ? '' : ' btn-primary'}" data-new-run>New Run</button>
+          <button type="button" class="btn" data-camp>⛺ Camp</button>
           <button type="button" class="btn title-howto-button" data-how-to-play>How to Play</button>
         </div>
         <p class="title-best">${best}</p>
@@ -248,12 +346,22 @@ export function showTitle(root: HTMLElement, options: TitleOptions): void {
       if (difficulty) options.onSelectDifficulty(difficulty);
     });
   }
+  for (const button of root.querySelectorAll<HTMLButtonElement>('[data-class]')) {
+    button.addEventListener('click', () => {
+      if (button.disabled) return;
+      const classId = button.dataset.class as ClassId | undefined;
+      if (classId) options.onSelectClass(classId);
+    });
+  }
 
   root.querySelector<HTMLButtonElement>('[data-continue]')?.addEventListener('click', () => {
     options.onContinue();
   });
   root.querySelector<HTMLButtonElement>('[data-new-run]')?.addEventListener('click', () => {
     options.onNewRun();
+  });
+  root.querySelector<HTMLButtonElement>('[data-camp]')?.addEventListener('click', () => {
+    options.onCamp();
   });
   root.querySelector<HTMLButtonElement>('[data-how-to-play]')?.addEventListener('click', () => {
     options.onHowToPlay();
@@ -310,8 +418,9 @@ export function showShop(options: ShopOptions): void {
     const cleared = isFloorCleared(state.tiles);
     const nextFloor = state.floor + 1;
     const canShop = hasShopAfter(state.difficulty, state.floor);
-    const canEarnClearBonus = hasShopLater(state.difficulty, state.floor);
-    const offers = shopOffersFor(state.difficulty, state.maxHpBought);
+    const canEarnClearBonus =
+      hasShopLater(state.difficulty, state.floor) && !hasRelic(state.relics, 'treasureMap');
+    const offers = shopOffersFor(state.difficulty, state.maxHpBought, state.classId, state.relics);
     const difficultyName = DIFFICULTIES[state.difficulty].name;
 
     dialog.innerHTML = `
@@ -418,6 +527,7 @@ export function showVictory(state: GameState, options: EndScreenOptions): void {
   dialog.appendChild(text);
 
   appendStats(dialog, runStatRows(state));
+  appendGemSummary(dialog, options.summary);
   appendSeed(dialog, state);
 
   const actions = createActions();
@@ -451,6 +561,7 @@ export function showGameOver(state: GameState, options: EndScreenOptions): void 
   dialog.appendChild(cause);
 
   appendStats(dialog, runStatRows(state));
+  appendGemSummary(dialog, options.summary);
   appendSeed(dialog, state);
 
   const actions = createActions();

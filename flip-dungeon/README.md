@@ -73,6 +73,16 @@ static app and has no API or server-side data.
 - **Hell:** the Hydra has a body (boss HP 14, power 2) and four heads. Heads are hidden monsters, appear in the legend and count toward the static numbers. The body is protected until all heads die; each head slain gives the remaining heads +1 power. Then the body fights over several turns and leaves the chest.
 - The Max HP shop offer costs 4 more each time you buy it in a run.
 
+## Meta progression (Phase 1)
+
+- **Gems 💎** are earned at the end of every run, win or lose: completed floors, fully cleared floors and the final boss, scaled by difficulty (Easy ×0.5, Normal ×1, Hard ×1.5, Hell ×2). Cursed Idol doubles the run's gems.
+- **Camp ⛺** (from the title) shows the gem balance and tabs for **Relics**, **Classes** and **Achievements**. Unlocks cost gems and ask for confirmation.
+- **Relics** are offered as 1 of 3 after floors 3 and 6 (or Skip). They last for the run. Every combat relic has a boss-HP trade-off so it adds variety rather than free power; owned relics appear as small HUD icons with tap/hover details.
+- **Classes** are chosen on the title screen: Adventurer, Knight, Rogue and Cleric. The first is free; the others unlock with gems. The final values are tuned conservatively to keep every class inside the ±10 percentage-point guardrail.
+- **Achievements** are one-time gem rewards with a locked/earned list in Camp. Existing best results retroactively award the achievements they prove; best results and difficulty unlocks are preserved.
+- **Saves:** meta lives separately in versioned `flipdungeon.meta`; the run save is now version 6 and migrates v5 runs. Dev-only `?gems=500` adds test gems.
+- **Sim guardrails:** the baseline difficulty targets still pass (Easy 99.7%, Normal 99.3%, Hard 61.1%, Hell 33.8%), every class is within ±10pp of Adventurer, no single relic raises Hard by more than 10pp, and the estimated full unlock is about 29 typical Normal runs.
+
 ## Deploy to Cloudflare Pages (private repo + Access)
 
 These are the dashboard steps used for this project. The repository is private and the app
@@ -196,6 +206,9 @@ group, and reuse that group in each application policy.
   support and tall-phone layout.
 - **Milestone 6 — PWA & deployment:** done. Manifest, icons, offline app shell, update
   prompt, production-build verification, private repo deployment and Cloudflare Access.
+- **Meta progression — Phase 1:** done. Persistent gems, Camp, 12 relics with boss-HP
+  trade-offs, four classes, ten achievements with retroactive awards, separate versioned
+  meta save, v5 run migration and class/relic/gem sim guardrails.
 
 Game logic lives in `src/game/` and is pure (no DOM, no `Math.random`, no timers). The UI
 in `src/ui/` renders state and turns pointer/touch/keyboard input into game actions.

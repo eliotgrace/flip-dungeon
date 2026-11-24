@@ -31,7 +31,7 @@ describe('difficulty preset table', () => {
     expect(MODES.map((mode) => startingPlayer(mode).hp)).toEqual([10, 10, 8, 8]);
     expect(MODES.map((mode) => startingPlayer(mode).maxHp)).toEqual([10, 10, 8, 8]);
     expect(MODES.map(levelUpHeal)).toEqual([4, 4, 4, 2]);
-    expect(MODES.map(scrollCarryCap)).toEqual([3, 3, 2, 1]);
+    expect(MODES.map((mode) => scrollCarryCap(mode))).toEqual([3, 3, 2, 1]);
     expect(MODES.map((mode) => monsterPower('dragon', mode))).toEqual([12, 6, 3, 25]);
     expect(MODES.map((mode) => getFloorConfigForDifficulty(mode, 10).monsters.length)).toEqual([
       5, 5, 5, 6,

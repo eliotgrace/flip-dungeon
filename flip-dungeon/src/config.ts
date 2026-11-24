@@ -1,7 +1,15 @@
-import type { Difficulty, ItemId, MonsterId, Player } from './game/types';
+import type {
+  AchievementId,
+  ClassId,
+  Difficulty,
+  ItemId,
+  MonsterId,
+  Player,
+  RelicId,
+} from './game/types';
 
-/** Bump when the persisted shape changes; older saves are discarded. */
-export const SAVE_VERSION = 5;
+/** Bump when the persisted shape changes; v5 runs are migrated in storage. */
+export const SAVE_VERSION = 6;
 
 export const PLAYER_START: Readonly<Player> = {
   hp: 10,
@@ -126,9 +134,19 @@ export function difficultyPreset(difficulty: Difficulty): DifficultyPreset {
   return DIFFICULTIES[difficulty];
 }
 
-export function startingPlayer(difficulty: Difficulty): Player {
-  const hp = DIFFICULTIES[difficulty].startingHp;
-  return { ...PLAYER_START, hp, maxHp: hp };
+export function startingPlayer(difficulty: Difficulty, classId: ClassId = 'adventurer'): Player {
+  const definition = CLASSES[classId];
+  const maxHp = Math.max(1, DIFFICULTIES[difficulty].startingHp + (definition.maxHpDelta ?? 0));
+  return {
+    ...PLAYER_START,
+    hp: maxHp,
+    maxHp,
+    shield: definition.startingShield ?? 0,
+    scrolls: Math.min(
+      scrollCarryCap(difficulty),
+      PLAYER_START.scrolls + (definition.startingScrolls ?? 0),
+    ),
+  };
 }
 
 export function levelUpHeal(difficulty: Difficulty): number {
@@ -155,12 +173,29 @@ export function bossHpFor(monster: MonsterId, difficulty: Difficulty): number | 
   return undefined;
 }
 
-export function scrollCarryCap(difficulty: Difficulty): number {
-  return DIFFICULTIES[difficulty].scrollCap;
+export function scrollCarryCap(difficulty: Difficulty, relics: readonly RelicId[] = []): number {
+  const bandolier = relics.includes('bandolier') ? (RELICS.bandolier.scrollCapBonus ?? 0) : 0;
+  return DIFFICULTIES[difficulty].scrollCap + bandolier;
 }
 
-export function scaleGold(amount: number, difficulty: Difficulty): number {
-  return Math.round(amount * DIFFICULTIES[difficulty].goldMultiplier);
+export function shieldMaxFor(classId: ClassId = 'adventurer'): number {
+  return ITEM_RULES.shieldMax + (CLASSES[classId].shieldCapBonus ?? 0);
+}
+
+export function scaleGold(
+  amount: number,
+  difficulty: Difficulty,
+  classId: ClassId = 'adventurer',
+): number {
+  const classMultiplier = CLASSES[classId].goldMultiplier ?? 1;
+  return Math.round(amount * DIFFICULTIES[difficulty].goldMultiplier * classMultiplier);
+}
+
+/** Total cost of every paid relic and class, used by the sim's unlock estimate. */
+export function totalUnlockCost(): number {
+  const relics = RELIC_ORDER.reduce((sum, id) => sum + RELICS[id].cost, 0);
+  const classes = CLASS_ORDER.reduce((sum, id) => sum + CLASSES[id].cost, 0);
+  return relics + classes;
 }
 
 export function scaledShopPrice(basePrice: number, difficulty: Difficulty): number {
@@ -228,6 +263,337 @@ export const CLEAR_BONUS_GOLD = 5;
 
 /** Radius of the safe area revealed by a Scroll of Sight (1 = 3x3, §2.5). */
 export const SCROLL_RADIUS = 1;
+
+export interface RelicDefinition {
+  id: RelicId;
+  name: string;
+  icon: string;
+  description: string;
+  /** Permanent gem cost; 0 means free from the start. */
+  cost: number;
+  healOnKill?: number;
+  goldPerPile?: number;
+  floorShield?: number;
+  xpMultiplier?: number;
+  revealMonsterAtFloorStart?: boolean;
+  bossDamage?: number;
+  maxHpDelta?: number;
+  potionHealBonus?: number;
+  shopPotionPriceBonus?: number;
+  shieldFromGoldDivisor?: number;
+  scrollCapBonus?: number;
+  scrollsOnAcquire?: number;
+  revealStairs?: boolean;
+  noClearBonus?: boolean;
+  bossDamagePerMissingHp?: number;
+  gemMultiplier?: number;
+  monsterPowerBonus?: number;
+  /** Trade-off: extra boss HP for the final fight. */
+  bossHpBonus?: number;
+}
+
+/**
+ * Relic definitions. Costs and effects are the only permanent progression
+ * numbers; each effect is applied from the loadout rather than baked into a run.
+ */
+export const RELICS: Record<RelicId, RelicDefinition> = {
+  vampireFang: {
+    id: 'vampireFang',
+    name: 'Vampire Fang',
+    icon: '🦷',
+    description: 'Heal 1 HP per monster slain; bosses +14 HP',
+    cost: 0,
+    healOnKill: 1,
+    bossHpBonus: 14,
+  },
+  luckyCoin: {
+    id: 'luckyCoin',
+    name: 'Lucky Coin',
+    icon: '🪙',
+    description: '+1 gold from every gold pile; bosses +6 HP',
+    cost: 0,
+    goldPerPile: 1,
+    bossHpBonus: 6,
+  },
+  ironSkin: {
+    id: 'ironSkin',
+    name: 'Iron Skin',
+    icon: '🛡️',
+    description: '+2 shield at the start of each floor; bosses +7 HP',
+    cost: 0,
+    floorShield: 2,
+    bossHpBonus: 7,
+  },
+  scholarsQuill: {
+    id: 'scholarsQuill',
+    name: "Scholar's Quill",
+    icon: '🪶',
+    description: '+25% XP; bosses +5 HP',
+    cost: 0,
+    xpMultiplier: 1.25,
+    bossHpBonus: 5,
+  },
+  seersMonocle: {
+    id: 'seersMonocle',
+    name: "Seer's Monocle",
+    icon: '🧐',
+    description: 'Reveal one random monster each floor; bosses +6 HP',
+    cost: 15,
+    revealMonsterAtFloorStart: true,
+    bossHpBonus: 6,
+  },
+  glassSword: {
+    id: 'glassSword',
+    name: 'Glass Sword',
+    icon: '🗡️',
+    description: '+3 boss damage per exchange, −5 max HP; bosses +12 HP',
+    cost: 15,
+    bossDamage: 3,
+    maxHpDelta: -5,
+    bossHpBonus: 12,
+  },
+  alchemistsFlask: {
+    id: 'alchemistsFlask',
+    name: "Alchemist's Flask",
+    icon: '⚗️',
+    description: 'Potions heal +2, cost +1; bosses +7 HP',
+    cost: 15,
+    potionHealBonus: 2,
+    shopPotionPriceBonus: 1,
+    bossHpBonus: 7,
+  },
+  misersPouch: {
+    id: 'misersPouch',
+    name: "Miser's Pouch",
+    icon: '👛',
+    description: 'Floor-start shield = gold ÷ 10; bosses +6 HP',
+    cost: 15,
+    shieldFromGoldDivisor: 10,
+    bossHpBonus: 6,
+  },
+  bandolier: {
+    id: 'bandolier',
+    name: 'Bandolier',
+    icon: '🎒',
+    description: 'Scroll cap +1, and +1 scroll now',
+    cost: 20,
+    scrollCapBonus: 1,
+    scrollsOnAcquire: 1,
+  },
+  treasureMap: {
+    id: 'treasureMap',
+    name: 'Treasure Map',
+    icon: '🗺️',
+    description: 'Stairs are revealed on floors 1–9, but no clear bonus',
+    cost: 20,
+    revealStairs: true,
+    noClearBonus: true,
+  },
+  berserkersTotem: {
+    id: 'berserkersTotem',
+    name: "Berserker's Totem",
+    icon: '🪓',
+    description: '+1 boss damage per 5 missing HP; bosses +14 HP',
+    cost: 20,
+    bossDamagePerMissingHp: 5,
+    bossHpBonus: 14,
+  },
+  cursedIdol: {
+    id: 'cursedIdol',
+    name: 'Cursed Idol',
+    icon: '🗿',
+    description: 'Double gems this run, but all monsters +1 power',
+    cost: 25,
+    gemMultiplier: 2,
+    monsterPowerBonus: 1,
+  },
+};
+
+export const RELIC_ORDER: readonly RelicId[] = [
+  'vampireFang',
+  'luckyCoin',
+  'ironSkin',
+  'scholarsQuill',
+  'seersMonocle',
+  'glassSword',
+  'alchemistsFlask',
+  'misersPouch',
+  'bandolier',
+  'treasureMap',
+  'berserkersTotem',
+  'cursedIdol',
+];
+
+/** Free relics are in every player's offer pool from the start. */
+export const FREE_RELICS: readonly RelicId[] = RELIC_ORDER.filter((id) => RELICS[id].cost === 0);
+
+/** Relic offers appear after these completed floors. */
+export const RELIC_CHOICE_FLOORS: readonly number[] = [3, 6];
+export const RELIC_OFFER_COUNT = 3;
+
+export interface ClassDefinition {
+  id: ClassId;
+  name: string;
+  icon: string;
+  description: string;
+  cost: number;
+  startingShield?: number;
+  shieldCapBonus?: number;
+  shopPotionPriceBonus?: number;
+  startingScrolls?: number;
+  goldMultiplier?: number;
+  maxHpDelta?: number;
+  potionHealMultiplier?: number;
+  levelUpHealBonus?: number;
+  xpMultiplier?: number;
+  /** Trade-off: extra boss HP in this class's final fight. */
+  bossHpBonus?: number;
+}
+
+export const CLASSES: Record<ClassId, ClassDefinition> = {
+  adventurer: {
+    id: 'adventurer',
+    name: 'Adventurer',
+    icon: '🧭',
+    description: 'No modifiers — the baseline dungeon crawl',
+    cost: 0,
+  },
+  knight: {
+    id: 'knight',
+    name: 'Knight',
+    icon: '🛡️',
+    description: 'Shield cap +2',
+    cost: 30,
+    shieldCapBonus: 2,
+  },
+  rogue: {
+    id: 'rogue',
+    name: 'Rogue',
+    icon: '🗡️',
+    description: '+10% gold',
+    cost: 30,
+    goldMultiplier: 1.1,
+  },
+  cleric: {
+    id: 'cleric',
+    name: 'Cleric',
+    icon: '✨',
+    description: 'Potions heal +10%; −5% XP',
+    cost: 40,
+    potionHealMultiplier: 1.1,
+    xpMultiplier: 0.95,
+  },
+};
+
+export const CLASS_ORDER: readonly ClassId[] = ['adventurer', 'knight', 'rogue', 'cleric'];
+
+export interface AchievementDefinition {
+  id: AchievementId;
+  name: string;
+  icon: string;
+  description: string;
+  reward: number;
+}
+
+export const ACHIEVEMENTS: Record<AchievementId, AchievementDefinition> = {
+  firstSteps: {
+    id: 'firstSteps',
+    name: 'First Steps',
+    icon: '👣',
+    description: 'Reach floor 3',
+    reward: 3,
+  },
+  dragonSlayer: {
+    id: 'dragonSlayer',
+    name: 'Dragon Slayer',
+    icon: '🐉',
+    description: 'Win on Normal',
+    reward: 10,
+  },
+  intoTheFire: {
+    id: 'intoTheFire',
+    name: 'Into the Fire',
+    icon: '🔥',
+    description: 'Win on Hard',
+    reward: 15,
+  },
+  hydraHunter: {
+    id: 'hydraHunter',
+    name: 'Hydra Hunter',
+    icon: '🐲',
+    description: 'Win on Hell',
+    reward: 25,
+  },
+  thrifty: {
+    id: 'thrifty',
+    name: 'Thrifty',
+    icon: '💸',
+    description: 'Win without buying Max HP',
+    reward: 10,
+  },
+  cleanSweep: {
+    id: 'cleanSweep',
+    name: 'Clean Sweep',
+    icon: '🧹',
+    description: 'Fully clear 3 floors in one run',
+    reward: 8,
+  },
+  lightTouch: {
+    id: 'lightTouch',
+    name: 'Light Touch',
+    icon: '🪶',
+    description: 'Complete a floor without fighting',
+    reward: 5,
+  },
+  untouchable: {
+    id: 'untouchable',
+    name: 'Untouchable',
+    icon: '💫',
+    description: 'Defeat a boss without dropping below 50% HP',
+    reward: 10,
+  },
+  deepPockets: {
+    id: 'deepPockets',
+    name: 'Deep Pockets',
+    icon: '💰',
+    description: 'Hold 100 gold at once',
+    reward: 5,
+  },
+  curator: {
+    id: 'curator',
+    name: 'Curator',
+    icon: '🏛️',
+    description: 'Unlock 5 relics',
+    reward: 5,
+  },
+};
+
+export const ACHIEVEMENT_ORDER: readonly AchievementId[] = [
+  'firstSteps',
+  'dragonSlayer',
+  'intoTheFire',
+  'hydraHunter',
+  'thrifty',
+  'cleanSweep',
+  'lightTouch',
+  'untouchable',
+  'deepPockets',
+  'curator',
+];
+
+/** Persistent gem economy. */
+export const GEMS = {
+  perFloorCompleted: 1,
+  perFloorCleared: 1,
+  bossDefeat: 5,
+  multipliers: {
+    easy: 0.5,
+    normal: 1,
+    hard: 1.5,
+    hell: 2,
+  } satisfies Record<Difficulty, number>,
+  minimum: 1,
+} as const;
 
 /**
  * Dev-only `?floor=N` shortcut (see src/dev.ts): rough progression for a

@@ -5,35 +5,54 @@ import {
   hasShopLater,
   MONSTERS,
   monsterPower,
+  RELICS,
   scaleGold,
   scrollCarryCap,
 } from './config';
 import { createDevRun, readDevOptions } from './dev';
-import { buy, createRun, descend, leaveShop, reveal, setMark, useScroll } from './game/actions';
-import { currentMonsterPower, hydraHeadsAlive } from './game/board';
-import { dragonIsAwake, isFloorCleared } from './game/progression';
-import type { Difficulty, GameEvent, GameState, TileMark } from './game/types';
 import {
+  buy,
+  chooseRelic,
+  createRun,
+  descend,
+  leaveShop,
+  reveal,
+  setMark,
+  useScroll,
+} from './game/actions';
+import { currentMonsterPower, hydraHeadsAlive } from './game/board';
+import { hasRelic, relicMonsterPowerBonus } from './game/loadout';
+import { dragonIsAwake, isFloorCleared } from './game/progression';
+import type { ClassId, Difficulty, GameEvent, GameState, MetaState, TileMark } from './game/types';
+import {
+  addGems,
   clearRun,
   dismissHint,
   loadRun,
+  purchaseClass,
+  purchaseRelic,
   readBestResult,
+  readMeta,
   readSettings,
   readUnlocks,
+  recordMetaRun,
   recordRun,
   saveRun,
   setAssistEnabled,
   setMotionSetting,
+  setSelectedClass,
   setSoundEnabled,
   unlockAllDifficulties,
   type BestResult,
   type MotionSetting,
 } from './storage';
+import { showCamp } from './ui/camp';
 import { openHowToPlay } from './ui/howToPlay';
 import { attachBoardInput } from './ui/input';
 import { openMarkPicker, type MarkPickerMonster } from './ui/markPicker';
 import { applyMotionPreference, watchSystemMotion } from './ui/motion';
 import { installPwaUpdatePrompt } from './ui/pwa';
+import { showRelicChoice } from './ui/relicChoice';
 import { GameView } from './ui/render';
 import { showConfirm, showGameOver, showShop, showTitle, showVictory } from './ui/screens';
 import { openSettings } from './ui/settings';
@@ -215,6 +234,8 @@ class Game {
   private endTimer: number | null = null;
   private best: BestResult;
   private unlocks: Difficulty[];
+  private meta: MetaState;
+  private selectedClass: ClassId;
   private selectedDifficulty: Difficulty = 'normal';
   private difficultyChosen = false;
   private savedRun: GameState | null = null;
@@ -234,14 +255,18 @@ class Game {
     });
     this.installAudioUnlock();
 
+    this.meta = readMeta();
     if (import.meta.env.DEV) {
       const dev = readDevOptions(window.location.search);
       if (dev?.unlockAll) unlockAllDifficulties();
+      if (dev?.gems) addGems(dev.gems);
       if (dev?.difficulty) {
         this.selectedDifficulty = dev.difficulty;
         this.difficultyChosen = true;
       }
     }
+    this.meta = readMeta();
+    this.selectedClass = this.meta.selectedClass;
 
     this.unlocks = readUnlocks();
     this.best = readBestResult(this.selectedDifficulty);
@@ -269,6 +294,10 @@ class Game {
   private showTitleScreen(): void {
     this.teardownGame();
     this.unlocks = readUnlocks();
+    this.meta = readMeta();
+    if (!this.meta.unlockedClasses.includes(this.selectedClass)) {
+      this.selectedClass = this.meta.selectedClass;
+    }
     this.savedRun = loadRun();
     if (
       !this.difficultyChosen &&
@@ -287,15 +316,39 @@ class Game {
       unlocks: this.unlocks,
       canContinue: this.savedRun !== null,
       continueDifficulty: this.savedRun?.difficulty ?? null,
+      meta: this.meta,
+      selectedClass: this.selectedClass,
       onSelectDifficulty: (difficulty) => {
         if (!this.unlocks.includes(difficulty)) return;
         this.difficultyChosen = true;
         this.selectedDifficulty = difficulty;
         this.showTitleScreen();
       },
+      onSelectClass: (classId) => {
+        if (!this.meta.unlockedClasses.includes(classId)) return;
+        this.meta = setSelectedClass(classId);
+        this.selectedClass = this.meta.selectedClass;
+        this.showTitleScreen();
+      },
       onNewRun: () => this.promptNewRun(),
       onContinue: () => this.continueRun(),
       onHowToPlay: () => openHowToPlay(),
+      onCamp: () => this.openCamp(),
+    });
+  }
+
+  private openCamp(): void {
+    showCamp({
+      meta: this.meta,
+      onUnlockRelic: (relic) => {
+        this.meta = purchaseRelic(relic);
+        return this.meta;
+      },
+      onUnlockClass: (classId) => {
+        this.meta = purchaseClass(classId);
+        return this.meta;
+      },
+      onClose: () => this.showTitleScreen(),
     });
   }
 
@@ -387,10 +440,18 @@ class Game {
 
     if (import.meta.env.DEV) {
       const dev = readDevOptions(window.location.search);
-      if (dev) return createDevRun(dev, seed, this.selectedDifficulty);
+      if (dev) {
+        return createDevRun(dev, seed, this.selectedDifficulty, {
+          classId: this.selectedClass,
+          relicPool: this.meta.unlockedRelics,
+        });
+      }
     }
 
-    return createRun(seed, 1, this.selectedDifficulty);
+    return createRun(seed, 1, this.selectedDifficulty, {
+      classId: this.selectedClass,
+      relicPool: this.meta.unlockedRelics,
+    });
   }
 
   private hideHint(): void {
@@ -611,7 +672,12 @@ class Game {
       )
       .map((monster) => ({
         monster,
-        power: currentMonsterPower(this.state.tiles, monster, this.state.difficulty),
+        power: currentMonsterPower(
+          this.state.tiles,
+          monster,
+          this.state.difficulty,
+          relicMonsterPowerBonus(this.state.relics),
+        ),
         sprite: MONSTER_SPRITES[monster],
         name: MONSTERS[monster].name,
       }));
@@ -638,7 +704,12 @@ class Game {
       this.view?.setMessage('Marked as unknown.');
     } else {
       const definition = MONSTERS[mark];
-      const power = currentMonsterPower(this.state.tiles, mark, this.state.difficulty);
+      const power = currentMonsterPower(
+        this.state.tiles,
+        mark,
+        this.state.difficulty,
+        relicMonsterPowerBonus(this.state.relics),
+      );
       this.view?.setMessage(`Marked as ${definition.name} (power ${power}).`);
     }
   }
@@ -748,7 +819,9 @@ class Game {
   private promptDescend(): void {
     const nextFloor = this.state.floor + 1;
     const cleared = isFloorCleared(this.state.tiles);
-    const canEarnClearBonus = hasShopLater(this.state.difficulty, this.state.floor);
+    const canEarnClearBonus =
+      hasShopLater(this.state.difficulty, this.state.floor) &&
+      !hasRelic(this.state.relics, 'treasureMap');
 
     showConfirm({
       title: `Descend to floor ${nextFloor}?`,
@@ -776,6 +849,28 @@ class Game {
   }
 
   private openShop(): void {
+    if (this.state.relicChoice) {
+      const choice = this.state.relicChoice;
+      showRelicChoice({
+        floor: choice.floor,
+        offers: choice.offers,
+        onChoose: (relic) => {
+          const before = this.state;
+          const result = chooseRelic(before, relic);
+          if (result.state !== before) {
+            this.state = result.state;
+            saveRun(this.state);
+            sound.play('levelup');
+            if (relic) {
+              this.view?.setMessage(`Relic chosen: ${RELICS[relic].name}.`);
+            }
+          }
+          this.openShop();
+        },
+      });
+      return;
+    }
+
     showShop({
       state: this.state,
       onBuy: (offerId) => {
@@ -843,8 +938,16 @@ class Game {
 
     if (!this.state.resultRecorded) {
       recordRun(this.state, this.state.status === 'won');
-      this.state = { ...this.state, resultRecorded: true };
+      const rewarded = recordMetaRun(this.state, this.state.status === 'won');
+      this.meta = rewarded.meta;
+      this.state = {
+        ...this.state,
+        resultRecorded: true,
+        runSummary: rewarded.summary,
+      };
       saveRun(this.state);
+    } else {
+      this.meta = readMeta();
     }
     this.best = readBestResult(this.state.difficulty);
     this.unlocks = readUnlocks();
@@ -852,6 +955,7 @@ class Game {
     const options = {
       onRestart: () => this.startRun(),
       onTitle: () => this.finishRunToTitle(),
+      summary: this.state.runSummary,
     };
     if (this.state.status === 'dead') {
       showGameOver(this.state, options);
