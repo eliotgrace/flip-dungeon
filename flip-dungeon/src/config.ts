@@ -310,9 +310,9 @@ export const RELICS: Record<RelicId, RelicDefinition> = {
     id: 'luckyCoin',
     name: 'Lucky Coin',
     icon: '🪙',
-    description: '+1 gold from every gold pile',
+    description: '+2 gold from every gold pile',
     cost: 0,
-    goldPerPile: 1,
+    goldPerPile: 2,
   },
   ironSkin: {
     id: 'ironSkin',
@@ -342,9 +342,9 @@ export const RELICS: Record<RelicId, RelicDefinition> = {
     id: 'glassSword',
     name: 'Glass Sword',
     icon: '🗡️',
-    description: '+3 boss damage per exchange, −5 max HP',
+    description: '+2 boss damage per exchange, −5 max HP',
     cost: 15,
-    bossDamage: 3,
+    bossDamage: 2,
     maxHpDelta: -5,
   },
   alchemistsFlask: {
@@ -360,9 +360,9 @@ export const RELICS: Record<RelicId, RelicDefinition> = {
     id: 'misersPouch',
     name: "Miser's Pouch",
     icon: '👛',
-    description: 'Floor-start shield = gold ÷ 20 (cap applies)',
+    description: 'Floor-start shield = gold ÷ 10 (cap applies)',
     cost: 15,
-    shieldFromGoldDivisor: 20,
+    shieldFromGoldDivisor: 10,
   },
   bandolier: {
     id: 'bandolier',
@@ -386,9 +386,9 @@ export const RELICS: Record<RelicId, RelicDefinition> = {
     id: 'berserkersTotem',
     name: "Berserker's Totem",
     icon: '🪓',
-    description: '+1 boss damage per 5 missing HP',
+    description: '+1 boss damage per 8 missing HP',
     cost: 20,
-    bossDamagePerMissingHp: 5,
+    bossDamagePerMissingHp: 8,
   },
   cursedIdol: {
     id: 'cursedIdol',
@@ -430,6 +430,8 @@ export interface ClassDefinition {
   description: string;
   cost: number;
   startingShield?: number;
+  /** Shield added at the start of every floor (cap applies). */
+  floorShield?: number;
   shieldCapBonus?: number;
   shopPotionPriceBonus?: number;
   startingScrolls?: number;
@@ -452,9 +454,10 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
     id: 'knight',
     name: 'Knight',
     icon: '🛡️',
-    description: 'Starts with 3 shield, shield cap +3; shop potions +2 gold',
+    description: 'Starts with 3 shield, cap +3, +1 shield each floor; shop potions +2 gold',
     cost: 30,
     startingShield: 3,
+    floorShield: 1,
     shieldCapBonus: 3,
     shopPotionPriceBonus: 2,
   },
@@ -472,10 +475,9 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
     id: 'cleric',
     name: 'Cleric',
     icon: '✨',
-    description: 'Potions heal +50% (rounded up), level-up heal +2; −25% XP',
+    description: 'Potions heal +50% (rounded up); −25% XP',
     cost: 40,
     potionHealMultiplier: 1.5,
-    levelUpHealBonus: 2,
     xpMultiplier: 0.75,
   },
 };

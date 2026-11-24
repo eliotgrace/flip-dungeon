@@ -129,7 +129,7 @@ export function createFloorState(
 ): GameState {
   const config = getFloorConfigForDifficulty(difficulty, floor);
   const floorPlayer = { ...player };
-  const gainedShield = floorStartShield(floorPlayer, loadout.relics, floor);
+  const gainedShield = floorStartShield(floorPlayer, loadout.relics, floor, loadout.classId);
   if (gainedShield > 0) {
     floorPlayer.shield = Math.min(shieldCapFor(loadout.classId), floorPlayer.shield + gainedShield);
   }

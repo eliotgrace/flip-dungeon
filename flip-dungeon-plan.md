@@ -266,26 +266,26 @@ Relics are offered as 1-of-3 after floors 3 and 6, drawn from the permanently un
 | Relic                | Effect                                               | Unlock |
 | -------------------- | ---------------------------------------------------- | ------ |
 | Vampire Fang 🦷      | Heal 1 HP per monster slain                          | Free   |
-| Lucky Coin 🪙        | +1 gold from every gold pile                         | Free   |
+| Lucky Coin 🪙        | +2 gold from every gold pile                         | Free   |
 | Iron Skin 🛡️         | +2 shield at the start of each floor (cap applies)   | Free   |
 | Scholar’s Quill 🪶   | +25% XP                                              | Free   |
 | Seer’s Monocle 🧐    | Reveal one random monster at the start of each floor | 15 💎  |
-| Glass Sword 🗡️       | +3 boss damage per exchange, −5 max HP               | 15 💎  |
+| Glass Sword 🗡️       | +2 boss damage per exchange, −5 max HP               | 15 💎  |
 | Alchemist’s Flask ⚗️ | Potions heal +2; shop potions cost +1                | 15 💎  |
-| Miser’s Pouch 👛     | Floor-start shield = gold ÷ 20 (cap applies)         | 15 💎  |
+| Miser’s Pouch 👛     | Floor-start shield = gold ÷ 10 (cap applies)         | 15 💎  |
 | Bandolier 🎒         | Scroll cap +1, and +1 scroll now                     | 20 💎  |
 | Treasure Map 🗺️      | Stairs revealed on floors 1–9, but no clear bonus    | 20 💎  |
-| Berserker’s Totem 🪓 | +1 boss damage per 5 missing HP                      | 20 💎  |
+| Berserker’s Totem 🪓 | +1 boss damage per 8 missing HP                      | 20 💎  |
 | Cursed Idol 🗿       | Double gems this run, all monsters +1 power          | 25 💎  |
 
 Classes are chosen on the title screen before a New Run and persist as the last selection:
 
-| Class         | Effect                                                     | Unlock |
-| ------------- | ---------------------------------------------------------- | ------ |
-| Adventurer 🧭 | No modifiers                                               | Free   |
-| Knight 🛡️     | Starts with 3 shield, shield cap +3; shop potions +2 gold  | 30 💎  |
-| Rogue 🗡️      | Starts with +2 scrolls (cap applies), +50% gold; −3 max HP | 30 💎  |
-| Cleric ✨     | Potions heal +50% (rounded up), level-up heal +2; −25% XP  | 40 💎  |
+| Class         | Effect                                                                   | Unlock |
+| ------------- | ------------------------------------------------------------------------ | ------ |
+| Adventurer 🧭 | No modifiers                                                             | Free   |
+| Knight 🛡️     | Starts with 3 shield, cap +3, +1 shield each floor; shop potions +2 gold | 30 💎  |
+| Rogue 🗡️      | Starts with +2 scrolls (cap applies), +50% gold; −3 max HP               | 30 💎  |
+| Cleric ✨     | Potions heal +50% (rounded up); −25% XP                                  | 40 💎  |
 
 #### 4.6.3 Achievements
 
@@ -321,9 +321,11 @@ The class/relic win-rate guardrails were removed because Hard sits on a boss-exc
 - Boss margin = `(HP + shield) / max HP` immediately after the boss chest appears, as a percentage. A loss counts as 0. Example: 10 HP + 3 shield at 20 max HP = 65%.
 - For every class and relic, per difficulty, the sim reports the win rate and the **paired average and median margin change** versus the no-relic Adventurer baseline (same seeds).
 - Difficulty targets on the baseline loadout remain Easy 99.7%, Normal 99.3%, Hard 61.1%, Hell 33.8% — all met and strictly ordered.
-- Everything unlocked (best class, oracle picks two relics): Easy 99.8%, Normal 99.8%, Hard 99.7%, Hell 98.8%; average margins 57.4/53.2/40.0/40.8 vs baseline 37.4/18.4/6.5/3.5. INFO only; much easier as expected.
+- Everything unlocked (best class Cleric, oracle picks two relics): Easy 99.7%, Normal 99.7%, Hard 99.5%, Hell 98.7%; average margins 55.1/50.9/33.7/39.4 vs baseline 37.4/18.4/6.5/3.5. INFO only; much easier as expected.
 - Class and relic tables are printed per difficulty with win rate, average Δ margin and median Δ margin. No class/relic pass/fail verdicts are applied.
-- Gem estimate: 245 💎 total, 149 💎 after one-time achievements; 29 typical (blind Normal) runs to unlock everything (25–40 met).
+- Class INFO goal (±10pp on Normal/Hard/Hell): Normal passes for all classes. Misses on Hard/Hell: Knight 96.5/57.1 vs 61.1/33.8; Rogue 98.2 Hard vs 61.1; Cleric 98.4/98.9 vs 61.1/33.8.
+- Combat/economy relic INFO goal (+4..+15pp avg Δ margin on Hard): Iron +6.5, Scholar +9.1, Alchemist +8.2 and Berserker +10.8 pass. Misses: Vampire +15.4, Lucky +3.1, Glass +25.0, Miser 0.0, Bandolier 0.0. Info relics: Seer +1.0, Treasure Map −5.5; Cursed Idol −6.5 and 60.6 gems/run on Hard.
+- Gem estimate: 245 💎 total, 149 💎 after one-time achievements; 29 typical (blind Normal) runs to unlock everything (25–40 met). No further tuning was applied.
 
 ---
 
@@ -591,8 +593,8 @@ type GameEvent =
 - **Classes:** title-screen picker and persisted selection; tuned Adventurer/Knight/Rogue/Cleric values.
 - **Camp:** separate `flipdungeon.meta` save, Relics/Classes/Achievements tabs, confirmation-guarded purchases, achievement list and retroactive awards from existing best results.
 - **Saves:** `SAVE_VERSION` 6 with v5 run migration; existing best results/unlocks preserved.
-- **Sim:** baseline difficulty targets, per-class win rates, relic impact and gem economy; guardrails in §4.6.5.
-- **Phase 2 (later):** curses/challenge levels after beating Hell, bestiary, cosmetics from achievements and a daily seed. Revisit the flattened class values after smoothing the Hard boss curve.
+- **Sim:** baseline difficulty targets, boss-margin reporting for every class and relic, and gem economy; reporting in §4.6.5.
+- **Phase 2 (later):** curses/challenge levels after beating Hell, bestiary, cosmetics from achievements and a daily seed. Revisit class/relic outcomes after smoothing the Hard boss curve.
 
 ### Milestone 5: Juice & polish
 

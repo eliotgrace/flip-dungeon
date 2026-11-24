@@ -972,6 +972,40 @@ function printGemTable(results: ModeResult[]): void {
   );
 }
 
+function printClericAblation(baseline: OracleResult[]): void {
+  const baseHard = baseline.find((entry) => entry.difficulty === 'hard')!;
+  const baseHell = baseline.find((entry) => entry.difficulty === 'hell')!;
+  const original = { ...CLASSES.cleric };
+  const variants = [
+    { label: 'Potion +50% only', potion: 1.5, levelUp: undefined },
+    { label: 'Level-up +2 only', potion: undefined, levelUp: 2 },
+    { label: 'Both', potion: 1.5, levelUp: 2 },
+  ];
+
+  console.log('\nCleric ablation (−25% XP in every variant; pairwise vs Adventurer)');
+  console.log('  Variant             Hard win  Avg Δ  Median Δ  Hell win  Avg Δ  Median Δ');
+  const scored: { label: string; hardAvg: number }[] = [];
+  for (const variant of variants) {
+    CLASSES.cleric.potionHealMultiplier = variant.potion;
+    CLASSES.cleric.levelUpHealBonus = variant.levelUp;
+    CLASSES.cleric.xpMultiplier = 0.75;
+    const hard = runOracleMode('hard', loadout('cleric'));
+    const hell = runOracleMode('hell', loadout('cleric'));
+    const hardDelta = marginDelta(hard, baseHard);
+    const hellDelta = marginDelta(hell, baseHell);
+    scored.push({ label: variant.label, hardAvg: hardDelta.avg });
+    console.log(
+      `  ${variant.label.padEnd(19)} ${`${(hard.winRate * 100).toFixed(1)}%`.padStart(8)}  ${`${hardDelta.avg >= 0 ? '+' : ''}${hardDelta.avg.toFixed(1)}pp`.padStart(5)}  ${`${hardDelta.median >= 0 ? '+' : ''}${hardDelta.median.toFixed(1)}pp`.padStart(8)}  ${`${(hell.winRate * 100).toFixed(1)}%`.padStart(8)}  ${`${hellDelta.avg >= 0 ? '+' : ''}${hellDelta.avg.toFixed(1)}pp`.padStart(5)}  ${`${hellDelta.median >= 0 ? '+' : ''}${hellDelta.median.toFixed(1)}pp`.padStart(8)}`,
+    );
+  }
+
+  CLASSES.cleric.potionHealMultiplier = original.potionHealMultiplier;
+  CLASSES.cleric.levelUpHealBonus = original.levelUpHealBonus;
+  CLASSES.cleric.xpMultiplier = original.xpMultiplier;
+  const closest = [...scored].sort((a, b) => Math.abs(a.hardAvg - 8) - Math.abs(b.hardAvg - 8))[0]!;
+  console.log(`  Closest Hard avg Δ to +8pp: ${closest.label}`);
+}
+
 function printClassTable(baseline: OracleResult[]): ClassResult[] {
   const classes: ClassResult[] = CLASS_ORDER.map((classId) => ({
     classId,
@@ -1075,6 +1109,7 @@ printEarlyDeathRates(results);
 targetVerdicts(results);
 printGemTable(results);
 const oracleBaseline = DIFFICULTY_ORDER.map((difficulty) => runOracleMode(difficulty, loadout()));
+printClericAblation(oracleBaseline);
 const classes = printClassTable(oracleBaseline);
 const bestClass = bestClassFor(classes);
 const unlocked = DIFFICULTY_ORDER.map((difficulty) =>

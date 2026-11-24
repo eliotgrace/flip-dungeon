@@ -1283,6 +1283,11 @@ describe('difficulty effects', () => {
 });
 
 describe('classes and relics', () => {
+  it('gives the Knight starting shield plus the floor shield', () => {
+    const knight = createRun(3, 1, 'hard', { classId: 'knight' });
+    expect(knight.player.shield).toBe(4);
+  });
+
   it('applies Iron Skin and Miser’s Pouch at floor start', () => {
     const iron = createRun(3, 2, 'normal', { relics: ['ironSkin'] });
     expect(iron.player.shield).toBe(2);
@@ -1293,7 +1298,7 @@ describe('classes and relics', () => {
       relics: ['misersPouch'],
       relicPool: [],
     });
-    expect(rich.player.shield).toBe(1);
+    expect(rich.player.shield).toBe(3);
   });
 
   it('heals with Vampire Fang and tracks the kill', () => {
@@ -1348,9 +1353,9 @@ describe('classes and relics', () => {
     };
 
     const result = collect(state, 0);
-    expect(result.state.player.gold).toBe(3);
-    expect(result.state.stats.goldEarned).toBe(3);
-    expect(result.state.stats.maxGoldHeld).toBe(3);
+    expect(result.state.player.gold).toBe(4);
+    expect(result.state.stats.goldEarned).toBe(4);
+    expect(result.state.stats.maxGoldHeld).toBe(4);
     expect(result.state.stats.goldPiles).toBe(3);
   });
 
@@ -1401,7 +1406,7 @@ describe('classes and relics', () => {
       relics: ['glassSword'] as RelicId[],
     };
     const boss = reveal(bossState, 0);
-    expect(boss.events).toContainEqual(expect.objectContaining({ type: 'fought', bossDamage: 8 }));
+    expect(boss.events).toContainEqual(expect.objectContaining({ type: 'fought', bossDamage: 7 }));
   });
 
   it('reveals a monster with Seer and stairs with Treasure Map', () => {

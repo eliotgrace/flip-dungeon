@@ -125,8 +125,9 @@ export function floorStartShield(
   player: Pick<Player, 'gold'>,
   relics: readonly RelicId[],
   floor: number,
+  classId: ClassId = 'adventurer',
 ): number {
-  let gained = 0;
+  let gained = CLASSES[classId].floorShield ?? 0;
   if (hasRelic(relics, 'ironSkin')) {
     const every = RELICS.ironSkin.floorShieldEvery ?? 1;
     if (floor % every === 0) gained += RELICS.ironSkin.floorShield ?? 0;
