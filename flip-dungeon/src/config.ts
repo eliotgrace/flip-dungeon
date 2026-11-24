@@ -342,10 +342,10 @@ export const RELICS: Record<RelicId, RelicDefinition> = {
     id: 'glassSword',
     name: 'Glass Sword',
     icon: '🗡️',
-    description: '+2 boss damage per exchange, −5 max HP',
+    description: '+2 boss damage per exchange, −8 max HP',
     cost: 15,
     bossDamage: 2,
-    maxHpDelta: -5,
+    maxHpDelta: -8,
   },
   alchemistsFlask: {
     id: 'alchemistsFlask',

@@ -1057,6 +1057,16 @@ function printRelicTable(baseline: OracleResult[]): void {
   const cursed = relics.find((row) => row.relicId === 'cursedIdol')!;
   const hard = cursed.results.find((entry) => entry.difficulty === 'hard')!;
   console.log(`\n  Cursed Idol gems/run on Hard: ${averageGems(hard.oracle).toFixed(1)}`);
+
+  const lucky = relics.find((row) => row.relicId === 'luckyCoin')!;
+  const luckyHard = lucky.results.find((entry) => entry.difficulty === 'hard')!;
+  const baseHard = baseline.find((entry) => entry.difficulty === 'hard')!;
+  const noneGold = baseHard.oracle.goldTotal / RUNS;
+  const luckyGold = luckyHard.oracle.goldTotal / RUNS;
+  const goldDelta = luckyGold - noneGold;
+  console.log(
+    `  Lucky Coin Hard: ${RELICS.luckyCoin.goldPerPile ?? 0} gold/pile · unspent gold none ${noneGold.toFixed(2)}, Lucky ${luckyGold.toFixed(2)} (Δ ${goldDelta >= 0 ? '+' : ''}${goldDelta.toFixed(2)})`,
+  );
 }
 
 function printGemTarget(gemRuns: number): void {

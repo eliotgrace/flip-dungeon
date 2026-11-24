@@ -270,7 +270,7 @@ Relics are offered as 1-of-3 after floors 3 and 6, drawn from the permanently un
 | Iron Skin 🛡️         | +2 shield at the start of each floor (cap applies)   | Free   |
 | Scholar’s Quill 🪶   | +25% XP                                              | Free   |
 | Seer’s Monocle 🧐    | Reveal one random monster at the start of each floor | 15 💎  |
-| Glass Sword 🗡️       | +2 boss damage per exchange, −5 max HP               | 15 💎  |
+| Glass Sword 🗡️       | +2 boss damage per exchange, −8 max HP               | 15 💎  |
 | Alchemist’s Flask ⚗️ | Potions heal +2; shop potions cost +1                | 15 💎  |
 | Miser’s Pouch 👛     | Floor-start shield = gold ÷ 10 (cap applies)         | 15 💎  |
 | Bandolier 🎒         | Scroll cap +1, and +1 scroll now                     | 20 💎  |
@@ -321,10 +321,11 @@ The class/relic win-rate guardrails were removed because Hard sits on a boss-exc
 - Boss margin = `(HP + shield) / max HP` immediately after the boss chest appears, as a percentage. A loss counts as 0. Example: 10 HP + 3 shield at 20 max HP = 65%.
 - For every class and relic, per difficulty, the sim reports the win rate and the **paired average and median margin change** versus the no-relic Adventurer baseline (same seeds).
 - Difficulty targets on the baseline loadout remain Easy 99.7%, Normal 99.3%, Hard 61.1%, Hell 33.8% — all met and strictly ordered.
-- Everything unlocked (best class Cleric, oracle picks two relics): Easy 99.7%, Normal 99.7%, Hard 99.5%, Hell 98.7%; average margins 55.1/50.9/33.7/39.4 vs baseline 37.4/18.4/6.5/3.5. INFO only; much easier as expected.
+- Everything unlocked (best class Cleric, oracle picks two relics): Easy 99.7%, Normal 99.7%, Hard 99.5%, Hell 98.7%; average margins 55.4/50.7/35.1/38.5 vs baseline 37.4/18.4/6.5/3.5. INFO only; much easier as expected.
 - Class and relic tables are printed per difficulty with win rate, average Δ margin and median Δ margin. No class/relic pass/fail verdicts are applied.
 - Class INFO goal (±10pp on Normal/Hard/Hell): Normal passes for all classes. Misses on Hard/Hell: Knight 96.5/57.1 vs 61.1/33.8; Rogue 98.2 Hard vs 61.1; Cleric 98.4/98.9 vs 61.1/33.8.
-- Combat/economy relic INFO goal (+4..+15pp avg Δ margin on Hard): Iron +6.5, Scholar +9.1, Alchemist +8.2 and Berserker +10.8 pass. Misses: Vampire +15.4, Lucky +3.1, Glass +25.0, Miser 0.0, Bandolier 0.0. Info relics: Seer +1.0, Treasure Map −5.5; Cursed Idol −6.5 and 60.6 gems/run on Hard.
+- Combat/economy relic INFO goal (+4..+15pp avg Δ margin on Hard): Iron +6.5, Scholar +9.1, Alchemist +8.2 and Berserker +10.8 pass. Misses: Vampire +15.4, Lucky +3.1, Glass +21.7, Miser 0.0, Bandolier 0.0. Info relics: Seer +1.0, Treasure Map −5.5; Cursed Idol −6.5 and 60.6 gems/run on Hard.
+- Lucky Coin is applied in both game and sim (`+2 gold/pile`). Its Hard win/margin is unchanged because Hard's one-offer-per-shop stock limits spending: average unspent gold at the end is 6.32 without Lucky and 56.69 with it (+50.38).
 - Gem estimate: 245 💎 total, 149 💎 after one-time achievements; 29 typical (blind Normal) runs to unlock everything (25–40 met). No further tuning was applied.
 
 ---
